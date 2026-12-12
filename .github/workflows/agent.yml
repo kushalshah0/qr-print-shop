@@ -1,0 +1,66 @@
+name: agent
+
+# The Windows print agent (.NET). Separate from the server's build and deploy.
+on:
+  push:
+    branches: [main]
+    paths: ['agent/**', '.github/workflows/agent.yml', '!**.md']
+  pull_request:
+    paths: ['agent/**', '.github/workflows/agent.yml', '!**.md']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agent-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core:
+    name: Core tests (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      # Builds every project (the Windows ones with EnableWindowsTargeting) and runs the Core tests.
+      - run: dotnet test agent/QrPrint.Agent.slnx -nologo
+
+  windows:
+    name: Printing tests (Windows)
+    runs-on: windows-2025
+    timeout-minutes: 20
+    env:
+      QRPRINT_TEST_PRINTER: QR Print Test PDF
+      QRPRINT_TEST_OUTPUT: C:\qrprint-out\out.pdf
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: SumatraPDF
+        shell: pwsh
+        run: |
+          ./agent/tools/get-sumatra.ps1 -Dest "$env:RUNNER_TEMP\sumatra"
+          "SUMATRA_PATH=$env:RUNNER_TEMP\sumatra\SumatraPDF.exe" >> $env:GITHUB_ENV
+
+      # A "Microsoft Print To PDF" printer whose port is a file, so printing needs no Save dialog.
+      - name: Printer that writes a PDF file
+        shell: pwsh
+        run: |
+          Set-Service Spooler -StartupType Automatic
+          Start-Service Spooler
+          if (-not (Get-PrinterDriver -Name 'Microsoft Print To PDF' -ErrorAction SilentlyContinue)) {
+            Enable-WindowsOptionalFeature -Online -FeatureName Printing-PrintToPDFServices-Features -All -NoRestart | Out-Null
+          }
+          New-Item -ItemType Directory -Force C:\qrprint-out | Out-Null
+          Add-PrinterPort -Name $env:QRPRINT_TEST_OUTPUT
+          Add-Printer -Name $env:QRPRINT_TEST_PRINTER -DriverName 'Microsoft Print To PDF' -PortName $env:QRPRINT_TEST_OUTPUT
+          Get-Printer | Format-Table Name, DriverName, PortName, PrinterStatus -AutoSize
+
+      - name: Windows printing tests
+        run: dotnet test agent/QrPrint.Agent.Windows.Tests -nologo --logger "console;verbosity=normal"

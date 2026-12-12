@@ -9,6 +9,10 @@ next-env.d.ts
 *.log
 .next/
 coverage/
+# Print agent (.NET): build output and the Cli's pairing data
+agent/**/bin/
+agent/**/obj/
+agent/.cli-data*/
 # Docs stay local, except the README
 *.md
 !README.md

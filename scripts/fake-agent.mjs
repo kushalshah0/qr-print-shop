@@ -168,7 +168,8 @@ export function createFakeAgent({
     const chosen = claim.printer ?? job.printer;
     const printer = chosen ? printers.find((p) => p.name === chosen) : choosePrinter(job.colorMode, printers, settings);
     if (!printer) throw new Error(`Printer "${chosen}" is not installed on this PC.`);
-    const printSettings = sumatraPrintSettings(job, printer);
+    // The server sends the settings (claim answer first: its printer may have changed); older servers don't.
+    const printSettings = claim.printSettings ?? job.printSettings ?? sumatraPrintSettings(job, printer);
     await report(job.id, 'printing');
     log(`  printing ${job.pickupCode} ${job.fileName}: SumatraPDF.exe -print-to "${printer.name}" -print-settings "${printSettings}"${job.reprint ? ' (reprint from local copy)' : ''}`);
     await new Promise((r) => setTimeout(r, printMs));

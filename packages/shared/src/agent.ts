@@ -17,6 +17,11 @@ export interface AgentJob {
   paperSize: PaperSize;
   /** The installed printer the server chose for this file. Null only from servers before printer routing. */
   printer: string | null;
+  /**
+   * SumatraPDF -print-settings for `printer` (duplex only if that printer reports it), so the
+   * agent passes it through instead of rebuilding it. Re-sent in the claim answer.
+   */
+  printSettings: string;
   /** False after the server deleted the file (e.g. a same-day reprint): use the local copy. */
   fileAvailable: boolean;
   reprint: boolean;

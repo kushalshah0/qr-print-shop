@@ -9,6 +9,7 @@ import {
   parsePageRange,
   pickPrinter,
   printerRoles,
+  sumatraPrintSettings,
   type PrinterInfo,
   type PrinterSlot,
 } from '@qrprint/shared';
@@ -26,7 +27,16 @@ const kathmanduDay = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: '
 
 type FileWithOrder = OrderFile & { order: Order };
 
-export function toAgentJob(f: FileWithOrder): AgentJob {
+const printersOf = (agent: Pick<Agent, 'printers'> | null | undefined) => (agent?.printers ?? []) as unknown as PrinterInfo[];
+
+/** SumatraPDF settings for the file on its assigned printer (`printers` = that PC's list). */
+function printSettingsFor(f: Pick<OrderFile, 'copies' | 'sides' | 'colorMode' | 'printerName'>, kind: AgentJob['kind'], pages: string | null, printers: PrinterInfo[]) {
+  const printer = printers.find((p) => p.name === f.printerName) ?? {};
+  return sumatraPrintSettings({ copies: f.copies, pages, sides: f.sides, colorMode: f.colorMode, kind }, printer);
+}
+
+/** `printers` is the assigned PC's printer list (for duplex support). */
+export function toAgentJob(f: FileWithOrder, printers: PrinterInfo[] = []): AgentJob {
   const kind = f.kind === 'pdf' ? 'pdf' : 'photo';
   const printKey = f.printKey ?? '';
   const contentType = kind === 'pdf' ? 'application/pdf' : printKey.endsWith('.png') || f.declaredType === 'image/png' ? 'image/png' : 'image/jpeg';
@@ -45,6 +55,7 @@ export function toAgentJob(f: FileWithOrder): AgentJob {
     sides: f.sides,
     paperSize: f.paperSize,
     printer: f.printerName,
+    printSettings: printSettingsFor(f, kind, pages, printers),
     fileAvailable: !f.filesDeletedAt && !!f.printKey,
     reprint: !!f.filesDeletedAt,
     releasedAt: f.order.releasedAt?.toISOString() ?? null,
@@ -133,7 +144,7 @@ export class PrintJobsService {
     });
     const loadOf = (agentId: string, printer: string) => loads.find((l) => l.agentId === agentId && l.printerName === printer)?._count._all ?? 0;
     const slots: PrinterSlot[] = online.flatMap((a) => {
-      const printers = (a.printers ?? []) as unknown as PrinterInfo[];
+      const printers = printersOf(a);
       const roles = printerRoles(printers, (a.settings ?? {}) as Record<string, string>, (a.printerRoles ?? {}) as Record<string, unknown>);
       return printers.map((p) => ({ agentId: a.id, printer: p.name, role: roles[p.name] ?? 'off', load: loadOf(a.id, p.name) }));
     });
@@ -148,7 +159,8 @@ export class PrintJobsService {
       });
       if (!count) continue; // changed meanwhile; the next run picks it up
       slot.load++;
-      this.assigned.next({ agentId: slot.agentId, job: toAgentJob({ ...f, agentId: slot.agentId, printerName: slot.printer }) });
+      const pc = online.find((a) => a.id === slot.agentId);
+      this.assigned.next({ agentId: slot.agentId, job: toAgentJob({ ...f, agentId: slot.agentId, printerName: slot.printer }, printersOf(pc)) });
     }
   }
 
@@ -160,7 +172,9 @@ export class PrintJobsService {
       include: { order: true },
       orderBy: [{ order: { releasedAt: 'asc' } }, { createdAt: 'asc' }],
     });
-    return files.map(toAgentJob);
+    // The PC's printer list as of now: pending runs on connect, after the heartbeat may have changed it.
+    const fresh = await this.prisma.db.agent.findUnique({ where: { id: agent.id }, select: { printers: true } });
+    return files.map((f) => toAgentJob(f, printersOf(fresh ?? agent)));
   }
 
   /** The shop of an order that is released for printing, or null. Order changes trigger a dispatch only for these. */
@@ -210,7 +224,10 @@ export class PrintJobsService {
       where: { id: file.id, agentId: agent.id, status: { in: move.from } },
       data: { status: move.to, errorMessage: input.event === 'failed' ? input.message ?? 'The printer reported a problem.' : null },
     });
-    if (count === 0) return { ok: true, status: file.status, printer: file.printerName, ignored: true }; // repeat or stale update
+    // The claim answer carries the latest printer and its settings; the agent prints with these.
+    const job = toAgentJob(file, printersOf(agent));
+    const answer = { ok: true, printer: file.printerName, printSettings: job.printSettings };
+    if (count === 0) return { ...answer, status: file.status, ignored: true }; // repeat or stale update
 
     await this.prisma.db.printEvent.create({
       data: { orderFileId: file.id, agentId: agent.id, event: input.event as PrintEventKind, message, createdAt: input.at ? new Date(input.at) : undefined },
@@ -227,7 +244,7 @@ export class PrintJobsService {
     if (input.event === 'failed') await this.orderMove(file.orderId, 'print_failed', actor, message ?? undefined);
 
     await notifyOrderChanged(this.prisma.db, file.orderId);
-    return { ok: true, status: move.to, printer: file.printerName, ignored: false };
+    return { ...answer, status: move.to, ignored: false };
   }
 
   /** Order-level move that may already have happened (another file got there first). */
@@ -267,9 +284,11 @@ export class PrintJobsService {
     }
     const onlyOnPc = !!file.filesDeletedAt && !!file.agentId;
     let assignment: { agentId: string | null; printerName: string | null };
+    let targetPrinters: PrinterInfo[] = [];
     if (target) {
       const agent = await db.agent.findFirst({ where: { id: target.agentId, shopId, revokedAt: null, tokenHash: { not: null } } });
-      const printers = (agent?.printers ?? []) as unknown as PrinterInfo[];
+      const printers = printersOf(agent);
+      targetPrinters = printers;
       if (!agent || !printers.some((p) => p.name === target.printer)) throw new NotFoundException('That printer was not found. Check the Shop PCs list.');
       if (onlyOnPc && agent.id !== file.agentId) {
         throw new ConflictException(`The server copy is deleted; only ${file.agent?.deviceName || 'the PC that printed it'} still has this file. Pick one of its printers.`);
@@ -288,7 +307,7 @@ export class PrintJobsService {
     if (target) {
       // A chosen printer is already assigned, so dispatch won't push it: do it here.
       const fresh = await db.orderFile.findUnique({ where: { id: file.id }, include: { order: true } });
-      if (fresh) this.assigned.next({ agentId: target.agentId, job: toAgentJob(fresh) });
+      if (fresh) this.assigned.next({ agentId: target.agentId, job: toAgentJob(fresh, targetPrinters) });
     } else {
       await this.dispatch(shopId);
     }

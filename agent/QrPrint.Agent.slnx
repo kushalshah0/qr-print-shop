@@ -1,0 +1,7 @@
+<Solution>
+  <Project Path="QrPrint.Agent.Cli/QrPrint.Agent.Cli.csproj" />
+  <Project Path="QrPrint.Agent.Core/QrPrint.Agent.Core.csproj" />
+  <Project Path="QrPrint.Agent.Tests/QrPrint.Agent.Tests.csproj" />
+  <Project Path="QrPrint.Agent.Windows.Tests/QrPrint.Agent.Windows.Tests.csproj" />
+  <Project Path="QrPrint.Agent.Windows/QrPrint.Agent.Windows.csproj" />
+</Solution>
