@@ -70,9 +70,17 @@ rollback() {
   fi
 }
 
+have_images() { docker image inspect "${IMAGE_PREFIX}-app:$1" "${IMAGE_PREFIX}-web:$1" "${IMAGE_PREFIX}-backup:$1" >/dev/null 2>&1; }
+
 log "deploying $tag ($IMAGE_PREFIX-*) to $domain"
-if [[ "${1:-}" != "--rollback" ]]; then
+if [[ "${1:-}" != "--rollback" ]] || ! have_images "$tag"; then
   compose "$tag" pull --quiet migrate "${services[@]}"
+fi
+# The version to fall back to must be on the server too (it may have been pruned): fetch it
+# now, while registry access is available, rather than discovering it's missing mid-rollback.
+if [[ -n "$previous_tag" && "$previous_tag" != "$tag" ]] && ! have_images "$previous_tag"; then
+  log "fetching rollback images for $previous_tag"
+  compose "$previous_tag" pull --quiet migrate "${services[@]}" || log "could not fetch $previous_tag: rollback unavailable"
 fi
 
 log "running database migrations"
