@@ -7,7 +7,8 @@ COPY packages/db/package.json packages/db/
 COPY apps/api/package.json apps/api/
 COPY apps/worker/package.json apps/worker/
 COPY apps/web/package.json apps/web/
-RUN npm ci --no-audit --no-fund
+# Only what the web build needs: not the API's or worker's packages (NestJS, sharp, Prisma, ...).
+RUN npm ci --no-audit --no-fund -w @qrprint/shared -w @qrprint/web --include-workspace-root
 COPY packages/shared packages/shared
 COPY apps/web apps/web
 # Baked into the browser bundle at build time.

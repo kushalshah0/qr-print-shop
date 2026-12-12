@@ -10,6 +10,18 @@ name: Deploy
 on:
   push:
     branches: [main]
+    # Only changes that alter what runs in production: docs, test scripts and other files
+    # don't build or deploy. Use "Run workflow" to deploy anyway.
+    paths:
+      - "apps/**"
+      - "packages/**"
+      - "infra/**"
+      - "package.json"
+      - "package-lock.json"
+      - "tsconfig.base.json"
+      - ".dockerignore"
+      - ".github/workflows/**"
+      - "!**.md"
   workflow_dispatch:
 
 # One deployment at a time; a newer push waits instead of cancelling one half done.
@@ -26,7 +38,7 @@ jobs:
     uses: ./.github/workflows/ci.yml
 
   images:
-    needs: ci
+    # Builds alongside CI to save time; deploy waits for both, so a failing commit is never deployed.
     # Native ARM runners build the server's images fast. Without them, set the repository
     # variable BUILD_RUNNER=ubuntu-latest: QEMU then emulates arm64 (slower, same result).
     runs-on: ${{ vars.BUILD_RUNNER || 'ubuntu-24.04-arm' }}
@@ -83,7 +95,7 @@ jobs:
           cache-to: type=gha,scope=${{ matrix.name }},mode=max
 
   deploy:
-    needs: images
+    needs: [ci, images]
     runs-on: ubuntu-latest
     environment:
       name: production

@@ -9,3 +9,6 @@ next-env.d.ts
 *.log
 .next/
 coverage/
+# Docs stay local, except the README
+*.md
+!README.md

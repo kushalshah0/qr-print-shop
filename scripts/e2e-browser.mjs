@@ -12,6 +12,10 @@
  *
  * --api-upload puts the files into R2 from Node instead of the browser, for when the
  * bucket's CORS rule is not set up yet. Everything after the upload still runs in the browser.
+ *
+ * --fake-agent pairs a fake shop PC (scripts/fake-agent.mjs) that prints the order the real
+ * way, instead of the dev-only "Simulate print" button: use it against production
+ * (API_URL=https://<domain>), where dev routes and dev tools are off. The PC is removed at the end.
  */
 import { mkdirSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
@@ -24,6 +28,7 @@ const sharp = require('sharp');
 
 const args = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 const API_UPLOAD = process.argv.includes('--api-upload');
+const FAKE_AGENT = process.argv.includes('--fake-agent');
 const WEB = args[0] || 'http://localhost:3000';
 const OUT = args[1] || '/tmp/qrp/shots';
 const API = (process.env.API_URL || 'http://localhost:4000') + '/api';
@@ -63,12 +68,42 @@ const onFail = async (err) => {
   await s.screenshot({ path: join(OUT, 'failure-dashboard.png'), fullPage: true }).catch(() => undefined);
   if (errors.length) console.error(errors.join('\n'));
   await browser.close();
+  try {
+    await fake?.remove(); // the fake PC, if one was paired before the failure
+  } catch {
+    /* not paired yet */
+  }
   process.exit(1);
 };
 process.on('unhandledRejection', onFail);
 process.on('uncaughtException', onFail);
 const shot = (p, name) => p.screenshot({ path: join(OUT, `${name}.png`), fullPage: true });
 const ok = (msg) => console.log(`  ok  ${msg}`);
+
+// A fake shop PC that prints for real (through the server's dispatch), for production runs.
+let fake = null;
+if (FAKE_AGENT) {
+  const { pairAgent, createFakeAgent } = await import('./fake-agent.mjs');
+  const origin = API.replace(/\/api$/, '');
+  const post = async (path, token, body) => {
+    const res = await fetch(`${API}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body ?? {}) });
+    const json = await res.json();
+    if (!res.ok) throw new Error(`${path}: ${json.message}`);
+    return json;
+  };
+  const { accessToken } = await post('/auth/login', null, { phone: '9800000000', password: 'print1234' });
+  const { code } = await post('/shop/agents/pair', accessToken);
+  const paired = await pairAgent(origin, code, 'Test PC (e2e)');
+  const agent = createFakeAgent({ origin, token: paired.token, printMs: 1500, log: () => undefined });
+  fake = {
+    agent,
+    remove: async () => {
+      agent.stop();
+      await fetch(`${API}/shop/agents/${paired.agentId}`, { method: 'DELETE', headers: { authorization: `Bearer ${accessToken}` } });
+    },
+  };
+  ok('fake shop PC paired and online');
+}
 
 // Shop logs in.
 await s.goto(`${WEB}/dashboard`);
@@ -156,8 +191,8 @@ await card.getByRole('button', { name: 'Confirm payment' }).click();
 await c.getByText(/In the queue/).waitFor();
 ok('dashboard confirmed; phone shows the queue');
 
-// Dev: simulate the agent printing.
-await s.locator('li', { hasText: code }).getByRole('button', { name: 'Simulate print' }).click();
+// Printing: the fake shop PC gets the job by itself; in dev without one, simulate it.
+if (!fake) await s.locator('li', { hasText: code }).getByRole('button', { name: 'Simulate print' }).click();
 await c.getByText('Printing now').waitFor();
 await c.getByText('Ready at the counter').waitFor({ timeout: 20_000 });
 await c.waitForTimeout(800);
@@ -182,6 +217,10 @@ await shot(sp, '7-dashboard-phone');
 
 if (HEADED) await new Promise((r) => setTimeout(r, 15_000));
 await browser.close();
+if (fake) {
+  await fake.remove();
+  ok('fake shop PC removed');
+}
 if (errors.length) {
   console.log('\nBrowser errors:\n' + errors.map((e) => `  ${e}`).join('\n'));
   process.exit(1);

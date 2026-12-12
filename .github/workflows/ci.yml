@@ -1,10 +1,7 @@
 name: CI
 
 on:
-  push:
-    # main is tested by deploy.yml, which calls this workflow before building and deploying.
-    branches-ignore: [main]
-  pull_request:
+  # Runs only as the first step of deploy.yml, i.e. for changes on main.
   workflow_call:
 
 jobs:
@@ -39,18 +36,13 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
 
-  docker:
+  # Quick checks of the deployment files, in parallel with build-test. The images themselves are
+  # built (in parallel, for the server's arm64) by the images job in deploy.yml.
+  infra-config:
     runs-on: ubuntu-latest
-    needs: build-test
     steps:
       - uses: actions/checkout@v4
-      - name: Build API/worker image
-        run: docker build -f infra/Dockerfile -t qrprint-app:ci .
-      - name: Build web image
-        run: docker build -f infra/web.Dockerfile -t qrprint-web:ci .
-      - name: Build backup image
-        run: docker build -t qrprint-backup:ci infra/backup
-      - name: Check production compose and Caddyfile
+      - name: Check compose files, nginx and Caddy configs, deploy script
         run: |
           printf 'DOMAIN=print.example.com\nPOSTGRES_PASSWORD=ci\n' > .env.production
           docker compose -f infra/docker-compose.prod.yml --env-file .env.production --profile local-db config -q

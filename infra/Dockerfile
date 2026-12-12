@@ -7,11 +7,15 @@ COPY packages/shared/package.json packages/shared/
 COPY packages/db/package.json packages/db/
 COPY apps/api/package.json apps/api/
 COPY apps/worker/package.json apps/worker/
-RUN npm ci --no-audit --no-fund
+# Only the workspaces this image runs: no Next.js/React (the web image has its own).
+ARG WORKSPACES="-w @qrprint/shared -w @qrprint/db -w @qrprint/api -w @qrprint/worker --include-workspace-root"
+RUN npm ci --no-audit --no-fund $WORKSPACES
 COPY packages packages
 COPY apps/api apps/api
 COPY apps/worker apps/worker
-RUN npm run build && npm prune --omit=dev --no-audit --no-fund
+RUN npm run build -w @qrprint/shared -w @qrprint/db \
+ && npm run build -w @qrprint/api -w @qrprint/worker \
+ && npm prune --omit=dev --no-audit --no-fund $WORKSPACES
 
 FROM node:22-bookworm-slim AS runtime
 # openssl for Prisma, poppler-utils (pdftoppm) for PDF thumbnails.
