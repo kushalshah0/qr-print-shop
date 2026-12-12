@@ -1,0 +1,19 @@
+# For a server that already runs nginx on 80/443 (shared with other sites): no Caddy, and the
+# web app and API listen on localhost only, for nginx to proxy to (infra/nginx/qrprint.conf).
+#
+#   docker compose -f infra/docker-compose.prod.yml -f infra/docker-compose.nginx.yml \
+#     --env-file .env.production up -d --build
+#
+# Ports: QRPRINT_WEB_PORT (default 3200) and QRPRINT_API_PORT (default 4100).
+services:
+  caddy:
+    # Not started: nginx terminates HTTPS instead.
+    profiles: [caddy]
+
+  api:
+    ports:
+      - "127.0.0.1:${QRPRINT_API_PORT:-4100}:4000"
+
+  web:
+    ports:
+      - "127.0.0.1:${QRPRINT_WEB_PORT:-3200}:3000"

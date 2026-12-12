@@ -1,0 +1,63 @@
+{
+  "name": "@qrprint/shared",
+  "version": "0.1.0",
+  "private": true,
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "vitest": "^3.2.7"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./enums": {
+      "types": "./dist/enums.d.ts",
+      "default": "./dist/enums.js"
+    },
+    "./price": {
+      "types": "./dist/price.d.ts",
+      "default": "./dist/price.js"
+    },
+    "./page-range": {
+      "types": "./dist/page-range.d.ts",
+      "default": "./dist/page-range.js"
+    },
+    "./order-state": {
+      "types": "./dist/order-state.d.ts",
+      "default": "./dist/order-state.js"
+    },
+    "./pickup-code": {
+      "types": "./dist/pickup-code.d.ts",
+      "default": "./dist/pickup-code.js"
+    },
+    "./schemas": {
+      "types": "./dist/schemas.d.ts",
+      "default": "./dist/schemas.js"
+    },
+    "./agent": {
+      "types": "./dist/agent.d.ts",
+      "default": "./dist/agent.js"
+    },
+    "./open-hours": {
+      "types": "./dist/open-hours.d.ts",
+      "default": "./dist/open-hours.js"
+    },
+    "./error-reporting": {
+      "types": "./dist/error-reporting.d.ts",
+      "default": "./dist/error-reporting.js"
+    },
+    "./accounts": {
+      "types": "./dist/accounts.d.ts",
+      "default": "./dist/accounts.js"
+    }
+  }
+}

@@ -1,0 +1,134 @@
+# Production pipeline: every push to main is tested, built for the server (linux/arm64), pushed to
+# GitHub Container Registry, and deployed over SSH with infra/deploy.sh (health checks, automatic
+# rollback). Run it by hand from the Actions tab too (workflow_dispatch), e.g. to redeploy.
+#
+# Repository settings (see DEPLOY.md, "GitHub Actions"):
+#   Variables: DOMAIN (print.kushal.eu.cc), optional BUILD_RUNNER, optional DEPLOY_PATH
+#   Secrets (environment "production"): VM_HOST, VM_USER, VM_SSH_KEY, VM_KNOWN_HOSTS
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# One deployment at a time; a newer push waits instead of cancelling one half done.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  images:
+    needs: ci
+    # Native ARM runners build the server's images fast. Without them, set the repository
+    # variable BUILD_RUNNER=ubuntu-latest: QEMU then emulates arm64 (slower, same result).
+    runs-on: ${{ vars.BUILD_RUNNER || 'ubuntu-24.04-arm' }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - name: app
+            context: .
+            file: infra/Dockerfile
+          - name: web
+            context: .
+            file: infra/web.Dockerfile
+          - name: backup
+            context: infra/backup
+            file: infra/backup/Dockerfile
+    steps:
+      - uses: actions/checkout@v4
+      - name: Image names
+        id: names
+        run: |
+          prefix="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/qrprint"
+          echo "image=${prefix}-${{ matrix.name }}" >> "$GITHUB_OUTPUT"
+          echo "tag=${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
+      - name: QEMU (only on x86 runners)
+        if: runner.arch != 'ARM64'
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          platforms: linux/arm64
+          push: true
+          provenance: false
+          tags: |
+            ${{ steps.names.outputs.image }}:${{ steps.names.outputs.tag }}
+            ${{ steps.names.outputs.image }}:main
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          # Only the web image uses these: the API is on the same domain, under /api.
+          build-args: |
+            NEXT_PUBLIC_API_URL=https://${{ vars.DOMAIN }}
+            NEXT_PUBLIC_DEV_TOOLS=false
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,scope=${{ matrix.name }},mode=max
+
+  deploy:
+    needs: images
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: https://${{ vars.DOMAIN }}
+    env:
+      DEPLOY_PATH: ${{ vars.DEPLOY_PATH || 'qrprint' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: SSH setup
+        env:
+          DOMAIN: ${{ vars.DOMAIN }}
+          VM_HOST: ${{ secrets.VM_HOST }}
+          VM_USER: ${{ secrets.VM_USER }}
+          VM_SSH_KEY: ${{ secrets.VM_SSH_KEY }}
+          VM_KNOWN_HOSTS: ${{ secrets.VM_KNOWN_HOSTS }}
+        run: |
+          for v in DOMAIN VM_HOST VM_USER VM_SSH_KEY VM_KNOWN_HOSTS; do
+            [ -n "${!v}" ] || { echo "::error::$v is not set (variable DOMAIN; secrets VM_* in the production environment)"; exit 1; }
+          done
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$VM_SSH_KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$VM_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          printf 'Host vm\n  HostName %s\n  User %s\n  IdentityFile ~/.ssh/deploy_key\n  IdentitiesOnly yes\n  StrictHostKeyChecking yes\n  ServerAliveInterval 30\n' \
+            "$VM_HOST" "$VM_USER" > ~/.ssh/config
+      - name: Copy deployment files (infra/ only; the server never builds)
+        run: |
+          # shellcheck disable=SC2029 # DEPLOY_PATH is meant to expand here, on the runner
+          ssh vm "mkdir -p '$DEPLOY_PATH'"
+          rsync -az --delete infra/ "vm:$DEPLOY_PATH/infra/"
+      - name: Deploy
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag="${GITHUB_SHA::12}"
+          prefix="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/qrprint"
+          # The short-lived token is used for this pull only, in a throwaway Docker config.
+          # shellcheck disable=SC2029 # tag, prefix and path are meant to expand on the runner
+          printf '%s' "$TOKEN" | ssh vm "set -e
+            export DOCKER_CONFIG=\$(mktemp -d)
+            trap 'rm -rf \"\$DOCKER_CONFIG\"' EXIT
+            docker login ghcr.io -u '${{ github.actor }}' --password-stdin >/dev/null
+            IMAGE_PREFIX='$prefix' bash '$DEPLOY_PATH/infra/deploy.sh' '$tag'"
+      - name: Public check
+        run: |
+          for path in /api/health /privacy; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "https://${{ vars.DOMAIN }}$path")
+            echo "$path -> $code"; [ "$code" = 200 ]
+          done

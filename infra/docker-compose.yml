@@ -1,0 +1,53 @@
+# Local stack: migrations + seed, API, worker and web.
+# Database is Neon PostgreSQL and file storage is Cloudflare R2; both come from ../.env.
+name: qrprint
+
+x-app: &app
+  image: qrprint-app:local
+  build:
+    context: ..
+    dockerfile: infra/Dockerfile
+  env_file: ../.env
+
+services:
+  migrate:
+    <<: *app
+    command: sh -c "npm run migrate -w @qrprint/db && npm run seed -w @qrprint/db"
+
+  api:
+    <<: *app
+    environment:
+      # Local stack: development keeps the dev-only "Simulate print" route (ENABLE_DEV_ROUTES) available.
+      NODE_ENV: development
+      API_PORT: "4000"
+    command: node apps/api/dist/main.js
+    ports:
+      - "127.0.0.1:4000:4000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  worker:
+    <<: *app
+    environment:
+      NODE_ENV: production
+    command: node apps/worker/dist/main.js
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  web:
+    build:
+      context: ..
+      dockerfile: infra/web.Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: http://localhost:4000
+        NEXT_PUBLIC_DEV_TOOLS: "true"
+    image: qrprint-web:local
+    environment:
+      # Server-rendered pages reach the API over the Compose network.
+      API_INTERNAL_URL: http://api:4000
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      - api

@@ -1,0 +1,34 @@
+{
+  "name": "qr-print-shop",
+  "private": true,
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build": "npm run build -w @qrprint/shared -w @qrprint/db && npm run build -w @qrprint/api -w @qrprint/worker -w @qrprint/web",
+    "test": "npm test --workspaces --if-present",
+    "lint": "npm run lint --workspaces --if-present",
+    "db:migrate": "npm run migrate -w @qrprint/db",
+    "db:seed": "npm run seed -w @qrprint/db",
+    "dev:api": "npm run dev -w @qrprint/api",
+    "dev:worker": "npm run dev -w @qrprint/worker",
+    "dev:web": "npm run dev -w @qrprint/web"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "playwright-core": "^1.66.0",
+    "socket.io-client": "^4.8.4",
+    "typescript": "~5.9.3"
+  },
+  "allowScripts": {
+    "@prisma/engines@6.19.3": true,
+    "prisma@6.19.3": true,
+    "esbuild@0.28.2": true,
+    "@prisma/client@6.19.3": true,
+    "@swc/core@1.16.30": true
+  }
+}

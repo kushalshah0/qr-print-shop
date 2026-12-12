@@ -1,0 +1,125 @@
+# Production stack on one small server: Caddy (HTTPS) -> web + API, the worker, nightly backups.
+# Database: Neon by default (DATABASE_URL in .env.production). To run Postgres on the same
+# server instead, add --profile local-db and point both URLs at postgres:5432 (see DEV.md).
+#
+#   docker compose -f infra/docker-compose.prod.yml --env-file .env.production up -d --build
+name: qrprint-prod
+
+x-app: &app
+  # Built here, or pulled from a registry by infra/deploy.sh (IMAGE_PREFIX=ghcr.io/<owner>/qrprint, TAG=<sha>).
+  image: ${IMAGE_PREFIX:-qrprint}-app:${TAG:-prod}
+  build:
+    context: ..
+    dockerfile: infra/Dockerfile
+  env_file: ../.env.production
+  environment:
+    NODE_ENV: production
+  restart: unless-stopped
+  logging: &logs
+    driver: json-file
+    options: { max-size: "10m", max-file: "5" }
+
+services:
+  migrate:
+    <<: *app
+    # Migrations only: production is never seeded.
+    command: npm run migrate -w @qrprint/db
+    restart: "no"
+
+  api:
+    <<: *app
+    command: node apps/api/dist/main.js
+    environment:
+      NODE_ENV: production
+      API_PORT: "4000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:4000/api/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+    # SSE and sockets are closed on SIGTERM; give in-flight requests a moment.
+    stop_grace_period: 10s
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  worker:
+    <<: *app
+    command: node apps/worker/dist/main.js
+    # pg-boss finishes the current job on SIGTERM (up to 20 s).
+    stop_grace_period: 30s
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  web:
+    build:
+      context: ..
+      dockerfile: infra/web.Dockerfile
+      args:
+        # Baked into the browser bundle: the API is on the same domain, under /api.
+        NEXT_PUBLIC_API_URL: https://${DOMAIN:?set DOMAIN in .env.production}
+        NEXT_PUBLIC_DEV_TOOLS: "false"
+    image: ${IMAGE_PREFIX:-qrprint}-web:${TAG:-prod}
+    env_file: ../.env.production
+    environment:
+      API_INTERNAL_URL: http://api:4000
+    restart: unless-stopped
+    logging: *logs
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/privacy').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+    depends_on:
+      api: { condition: service_healthy }
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    logging: *logs
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN: ${DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      web: { condition: service_healthy }
+
+  backup:
+    build:
+      context: backup
+    image: ${IMAGE_PREFIX:-qrprint}-backup:${TAG:-prod}
+    env_file: ../.env.production
+    restart: unless-stopped
+    logging: *logs
+
+  # Optional: Postgres on this server instead of Neon (docker compose --profile local-db ...).
+  postgres:
+    image: postgres:18-bookworm
+    profiles: [local-db]
+    restart: unless-stopped
+    logging: *logs
+    environment:
+      POSTGRES_DB: qrprint
+      POSTGRES_USER: qrprint
+      # Not `:?`: compose checks that even when the profile is off, which breaks Neon deploys.
+      # The postgres image refuses to start without a password, so it's still required here.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+    volumes:
+      - pg-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U qrprint -d qrprint"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  caddy-data:
+  caddy-config:
+  pg-data:

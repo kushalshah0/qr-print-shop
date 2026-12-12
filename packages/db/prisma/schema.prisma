@@ -1,0 +1,388 @@
+// Data model for the MVP. Money is integer paisa everywhere.
+// Enum values must match packages/shared/src/enums.ts and order-state.ts.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  // Neon: pooled URL for queries, direct URL for migrations.
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_DATABASE_URL")
+}
+
+enum ShopStatus {
+  pending // signed up, waiting for an admin to approve
+  active
+  suspended
+  rejected
+}
+
+enum ShopUserRole {
+  owner
+  staff
+}
+
+enum ColorMode {
+  bw
+  color
+}
+
+enum Sides {
+  single
+  double
+}
+
+enum PaperSize {
+  A4
+}
+
+enum Layout {
+  fit
+  id_card
+  passport
+  n_up
+}
+
+enum OrderStatus {
+  draft
+  awaiting_payment
+  payment_claimed
+  queued
+  printing
+  ready
+  completed
+  failed
+  expired
+}
+
+enum PaymentMode {
+  pay_first
+  pay_at_pickup
+}
+
+enum PaymentStatus {
+  unpaid
+  claimed
+  paid
+  written_off
+}
+
+enum FileKind {
+  pdf
+  photo
+  id_card
+}
+
+enum FileStatus {
+  uploading
+  processing
+  processed
+  rejected
+  sent
+  printing
+  done
+  failed
+}
+
+enum PaymentMethod {
+  static_qr
+  counter
+  pickup
+  khalti
+  esewa
+  fonepay
+}
+
+enum PaymentRecordStatus {
+  claimed
+  confirmed
+  rejected
+  written_off
+}
+
+enum PrintEventKind {
+  sent
+  printing
+  done
+  failed
+}
+
+model Shop {
+  id                    String     @id @default(uuid(7)) @db.Uuid
+  slug                  String     @unique
+  name                  String
+  address               String     @default("")
+  phone                 String     @default("")
+  status                ShopStatus @default(active)
+  isOpen                Boolean    @default(true) @map("is_open")
+  // Weekly hours in Kathmandu time, { mon: { open: "09:00", close: "19:00" } | null, ... }.
+  // Null: no schedule, the "Taking orders" switch alone decides.
+  openHours             Json?      @map("open_hours")
+  plan                  String     @default("trial")
+  planExpiresAt         DateTime?  @map("plan_expires_at")
+  // Shown to the owner at login when the shop is rejected or suspended.
+  statusReason          String?    @map("status_reason")
+  activatedAt           DateTime?  @map("activated_at")
+  // Admin-only notes (calls, payments received, setup state).
+  adminNotes            String     @default("") @map("admin_notes")
+  allowPayAtPickup      Boolean    @default(false) @map("allow_pay_at_pickup")
+  payAtPickupLimitPaisa Int        @default(10000) @map("pay_at_pickup_limit_paisa")
+  createdAt             DateTime   @default(now()) @map("created_at")
+  updatedAt             DateTime   @updatedAt @map("updated_at")
+
+  users      ShopUser[]
+  priceRules PriceRule[]
+  qrCodes    ShopQrCode[]
+  orders     Order[]
+  agents     Agent[]
+
+  @@map("shops")
+}
+
+model ShopUser {
+  id                 String       @id @default(uuid(7)) @db.Uuid
+  shopId             String       @map("shop_id") @db.Uuid
+  phone              String       @unique
+  passwordHash       String       @map("password_hash")
+  name               String       @default("")
+  role               ShopUserRole @default(staff)
+  // Bumped to sign the user out everywhere (password change, reset, sign out all).
+  tokenVersion       Int          @default(0) @map("token_version")
+  disabledAt         DateTime?    @map("disabled_at")
+  // Set by a reset: the next login must choose a new password.
+  mustChangePassword Boolean      @default(false) @map("must_change_password")
+  lastLoginAt        DateTime?    @map("last_login_at")
+  createdAt          DateTime     @default(now()) @map("created_at")
+
+  shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@index([shopId])
+  @@map("shop_users")
+}
+
+model PriceRule {
+  id                String    @id @default(uuid(7)) @db.Uuid
+  shopId            String    @map("shop_id") @db.Uuid
+  colorMode         ColorMode @map("color_mode")
+  sides             Sides
+  paperSize         PaperSize @default(A4) @map("paper_size")
+  layout            Layout    @default(fit)
+  pricePerPagePaisa Int       @map("price_per_page_paisa")
+  minOrderPaisa     Int       @default(0) @map("min_order_paisa")
+
+  shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@unique([shopId, colorMode, sides, paperSize, layout])
+  @@map("price_rules")
+}
+
+model ShopQrCode {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  shopId    String   @map("shop_id") @db.Uuid
+  label     String // Fonepay, eSewa, Khalti, bank
+  imageKey  String   @map("image_key")
+  enabled   Boolean  @default(true)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  shop Shop @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@index([shopId])
+  @@map("shop_qr_codes")
+}
+
+model Order {
+  id              String         @id @default(uuid(7)) @db.Uuid
+  shopId          String         @map("shop_id") @db.Uuid
+  pickupCode      String         @map("pickup_code")
+  status          OrderStatus    @default(draft)
+  paymentMode     PaymentMode?   @map("payment_mode")
+  paymentMethod   PaymentMethod? @map("payment_method")
+  paymentStatus   PaymentStatus  @default(unpaid) @map("payment_status")
+  totalPaisa      Int            @default(0) @map("total_paisa")
+  customerPhone   String?        @map("customer_phone")
+  // Shown to the customer, e.g. after "Amount not received".
+  customerMessage String?        @map("customer_message")
+  createdAt       DateTime       @default(now()) @map("created_at")
+  updatedAt       DateTime       @updatedAt @map("updated_at")
+  expiresAt       DateTime       @map("expires_at")
+  // When the order was sent to the print queue; orders the queue position.
+  releasedAt      DateTime?      @map("released_at")
+
+  shop     Shop         @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  files    OrderFile[]
+  payments Payment[]
+  events   OrderEvent[]
+
+  pushSubscriptions PushSubscription[]
+
+  @@index([shopId, status])
+  @@index([shopId, pickupCode])
+  @@index([status, expiresAt])
+  @@index([shopId, releasedAt])
+  @@map("orders")
+}
+
+model OrderFile {
+  id             String     @id @default(uuid(7)) @db.Uuid
+  orderId        String     @map("order_id") @db.Uuid
+  originalName   String     @map("original_name")
+  storageKey     String?    @map("storage_key") // the upload; deleted after printing
+  printKey       String?    @map("print_key") // what the agent prints (HEIC converted to JPG)
+  thumbnailKey   String?    @map("thumbnail_key")
+  declaredType   String     @map("declared_type")
+  sizeBytes      Int        @map("size_bytes")
+  kind           FileKind?
+  layout         Layout     @default(fit)
+  pageCount      Int?       @map("page_count")
+  copies         Int        @default(1)
+  colorMode      ColorMode  @default(bw) @map("color_mode")
+  sides          Sides      @default(single)
+  paperSize      PaperSize  @default(A4) @map("paper_size")
+  pageRange      String?    @map("page_range")
+  billablePages  Int        @default(0) @map("billable_pages")
+  pricePaisa     Int        @default(0) @map("price_paisa")
+  status         FileStatus @default(uploading)
+  errorMessage   String?    @map("error_message")
+  filesDeletedAt DateTime?  @map("files_deleted_at")
+  // The PC and printer the server gave this file to. Only that PC may claim and print it.
+  agentId        String?    @map("agent_id") @db.Uuid
+  printerName    String?    @map("printer_name")
+  createdAt      DateTime   @default(now()) @map("created_at")
+  updatedAt      DateTime   @updatedAt @map("updated_at")
+
+  order       Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  agent       Agent?       @relation(fields: [agentId], references: [id], onDelete: SetNull)
+  printEvents PrintEvent[]
+
+  @@index([orderId])
+  @@index([agentId, status])
+  @@map("order_files")
+}
+
+model Payment {
+  id            String              @id @default(uuid(7)) @db.Uuid
+  orderId       String              @map("order_id") @db.Uuid
+  method        PaymentMethod
+  amountPaisa   Int                 @map("amount_paisa")
+  status        PaymentRecordStatus
+  confirmedBy   String?             @map("confirmed_by") @db.Uuid
+  confirmedAt   DateTime?           @map("confirmed_at")
+  providerTxnId String?             @map("provider_txn_id") // stays empty until V1 gateways
+  createdAt     DateTime            @default(now()) @map("created_at")
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+  @@map("payments")
+}
+
+model Agent {
+  id               String    @id @default(uuid(7)) @db.Uuid
+  shopId           String    @map("shop_id") @db.Uuid
+  deviceName       String    @default("") @map("device_name")
+  tokenHash        String?   @unique @map("token_hash")
+  // One-time pairing code from "Add PC"; cleared once paired.
+  pairingCodeHash  String?   @map("pairing_code_hash")
+  pairingExpiresAt DateTime? @map("pairing_expires_at")
+  lastSeenAt       DateTime? @map("last_seen_at")
+  version          String?
+  printers         Json      @default("[]")
+  // Reported by the agent: { bwPrinter, colorPrinter, autoPrint }
+  settings         Json      @default("{}")
+  // Set by the shop on the dashboard: { "<printer name>": "bw" | "color" | "both" | "off" }.
+  // Printers not listed fall back to the agent's own B/W and colour choice.
+  printerRoles     Json      @default("{}") @map("printer_roles")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  revokedAt        DateTime? @map("revoked_at")
+
+  shop        Shop         @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  printEvents PrintEvent[]
+  files       OrderFile[]
+
+  @@index([shopId])
+  @@map("agents")
+}
+
+model PrintEvent {
+  id          String         @id @default(uuid(7)) @db.Uuid
+  orderFileId String         @map("order_file_id") @db.Uuid
+  agentId     String?        @map("agent_id") @db.Uuid
+  event       PrintEventKind
+  message     String?
+  createdAt   DateTime       @default(now()) @map("created_at")
+
+  orderFile OrderFile @relation(fields: [orderFileId], references: [id], onDelete: Cascade)
+  agent     Agent?    @relation(fields: [agentId], references: [id], onDelete: SetNull)
+
+  @@index([orderFileId])
+  @@map("print_events")
+}
+
+// Audit trail of order state moves (see DECISIONS.md: print_events only covers printing).
+model OrderEvent {
+  id         String      @id @default(uuid(7)) @db.Uuid
+  orderId    String      @map("order_id") @db.Uuid
+  event      String
+  fromStatus OrderStatus @map("from_status")
+  toStatus   OrderStatus @map("to_status")
+  actor      String // customer, shop:<userId>, agent:<agentId>, system
+  message    String?
+  createdAt  DateTime    @default(now()) @map("created_at")
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+  @@map("order_events")
+}
+
+/**
+ * A customer's browser asking for one "ready" alert for one order. Deleted once sent.
+ */
+model PushSubscription {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  orderId   String   @map("order_id") @db.Uuid
+  endpoint  String
+  p256dh    String
+  auth      String
+  createdAt DateTime @default(now()) @map("created_at")
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@unique([orderId, endpoint])
+  @@map("push_subscriptions")
+}
+
+/// Platform staff who run /admin. Created with the admin CLI.
+model AdminUser {
+  id                 String    @id @default(uuid(7)) @db.Uuid
+  email              String    @unique
+  name               String    @default("")
+  passwordHash       String    @map("password_hash")
+  tokenVersion       Int       @default(0) @map("token_version")
+  mustChangePassword Boolean   @default(false) @map("must_change_password")
+  disabledAt         DateTime? @map("disabled_at")
+  lastLoginAt        DateTime? @map("last_login_at")
+  createdAt          DateTime  @default(now()) @map("created_at")
+
+  @@map("admin_users")
+}
+
+/// Who did what to shops and logins: admins, shop owners, sign-ups.
+model AuditLog {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  // admin:<id>, shop:<userId>, signup, cli
+  actor      String
+  actorName  String   @default("") @map("actor_name")
+  action     String
+  shopId     String?  @map("shop_id") @db.Uuid
+  targetType String?  @map("target_type")
+  targetId   String?  @map("target_id")
+  details    Json     @default("{}")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@index([createdAt])
+  @@index([shopId, createdAt])
+  @@map("audit_log")
+}

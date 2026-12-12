@@ -1,0 +1,121 @@
+@import 'tailwindcss';
+
+/* "Fresh print": clean paper, sharp ink, the three printer inks as the only colours. */
+@theme {
+  --color-*: initial;
+  --color-paper: #f6f8f7;
+  --color-sheet: #ffffff;
+  --color-toner: #17212b;
+  --color-graphite: #5d6b78;
+  --color-hairline: rgb(93 107 120 / 0.3);
+  --color-cyan-ink: #0a7c8c;
+  --color-cyan-deep: #086674;
+  --color-yellow-ink: #e8b10e;
+  --color-magenta-ink: #c2306b;
+  /* Chart marks only (admin): the brand cyan one step more saturated; validated for chroma and contrast on Sheet. */
+  --color-chart: #00899e;
+  --color-transparent: transparent;
+  --color-white: #ffffff;
+
+  --font-display: var(--font-anek), 'Arial Narrow', sans-serif;
+  --font-body: var(--font-mukta), system-ui, sans-serif;
+
+  /* Scale: 14 / 16 / 20 / 28 / 56 */
+  --text-*: initial;
+  --text-small: 14px;
+  --text-small--line-height: 20px;
+  --text-base: 16px;
+  --text-base--line-height: 24px;
+  --text-lead: 20px;
+  --text-lead--line-height: 26px;
+  --text-title: 28px;
+  --text-title--line-height: 32px;
+  --text-code: 56px;
+  --text-code--line-height: 56px;
+
+  --shadow-*: initial;
+  --radius-sheet: 6px;
+}
+
+@layer base {
+  html {
+    background: var(--color-paper);
+    color: var(--color-toner);
+    font-family: var(--font-body);
+    -webkit-tap-highlight-color: transparent;
+    text-rendering: optimizeLegibility;
+  }
+  body {
+    min-height: 100dvh;
+  }
+  :focus-visible {
+    outline: 3px solid var(--color-cyan-ink);
+    outline-offset: 2px;
+  }
+  button,
+  [role='button'],
+  label {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: not-allowed;
+  }
+}
+
+@layer components {
+  /* Prices, totals and codes line up like a receipt. */
+  .figures {
+    font-family: var(--font-display);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* The pickup slip: a printed ticket with a perforated top edge. */
+  .slip {
+    --hole: 5px;
+    --pitch: 14px;
+    background: var(--color-sheet);
+    -webkit-mask:
+      radial-gradient(circle at 50% 0, transparent var(--hole), #000 calc(var(--hole) + 0.5px)) 0 0 / var(--pitch) 100% repeat-x;
+    mask:
+      radial-gradient(circle at 50% 0, transparent var(--hole), #000 calc(var(--hole) + 0.5px)) 0 0 / var(--pitch) 100% repeat-x;
+  }
+  .slip-tear {
+    background-image: linear-gradient(to right, var(--color-hairline) 50%, transparent 0);
+    background-size: 8px 1px;
+    background-repeat: repeat-x;
+    height: 1px;
+  }
+  /* Set wide and heavy, about 56 px, so it can be read across a counter. */
+  .slip-code {
+    font-family: var(--font-anek-code), var(--font-display);
+    font-size: var(--text-code);
+    line-height: 1;
+    font-weight: 800;
+    letter-spacing: 0.02em;
+  }
+  /* It slides up once, like paper leaving a printer. */
+  .slip-emerge {
+    animation: slip-emerge 720ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  }
+  .slip-band {
+    transition: background-color 600ms ease;
+  }
+}
+
+@keyframes slip-emerge {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .slip-emerge {
+    animation: none;
+  }
+  .slip-band {
+    transition: none;
+  }
+}
