@@ -93,8 +93,13 @@ export class AgentsService {
   async revoke(shopId: string, agentId: string) {
     const { count } = await this.prisma.db.agent.updateMany({ where: { id: agentId, shopId, revokedAt: null }, data: { revokedAt: new Date(), tokenHash: null } });
     if (!count) throw new NotFoundException('This PC was not found.');
-    // Its files not yet claimed go to another PC.
-    await this.prisma.db.orderFile.updateMany({ where: { agentId, status: 'processed', filesDeletedAt: null }, data: { agentId: null, printerName: null } });
+    // Its files not yet printing go to another PC: unclaimed ones, and claimed ("sent") ones too,
+    // since a removed PC can no longer report on them and they would wait for ever. Files whose
+    // server copy is gone stay: only that PC had them, and the shop can mark them failed.
+    await this.prisma.db.orderFile.updateMany({
+      where: { agentId, status: { in: ['processed', 'sent'] }, filesDeletedAt: null },
+      data: { agentId: null, printerName: null, status: 'processed' },
+    });
     this.shopChanges.next(shopId);
     return this.list(shopId);
   }
