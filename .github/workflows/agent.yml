@@ -4,7 +4,9 @@ name: agent
 on:
   push:
     branches: [main]
-    paths: ['agent/**', '.github/workflows/agent.yml', '!**.md']
+    # Tags ignore the paths filter: agent-vX.Y.Z always builds a release.
+    tags: ['agent-v*']
+    paths: ['agent/**', '.github/workflows/agent.yml', '.gitattributes', '!**.md']
   pull_request:
     paths: ['agent/**', '.github/workflows/agent.yml', '!**.md']
   workflow_dispatch:
@@ -30,9 +32,9 @@ jobs:
       - run: dotnet test agent/QrPrint.Agent.slnx -nologo
 
   windows:
-    name: Printing tests (Windows)
+    name: Printing tests and package (Windows)
     runs-on: windows-2025
-    timeout-minutes: 20
+    timeout-minutes: 25
     env:
       QRPRINT_TEST_PRINTER: QR Print Test PDF
       QRPRINT_TEST_OUTPUT: C:\qrprint-out\out.pdf
@@ -65,27 +67,67 @@ jobs:
       - name: Windows printing tests
         run: dotnet test agent/QrPrint.Agent.Windows.Tests -nologo --logger "console;verbosity=normal"
 
-      # The tray app with SumatraPDF beside it, self-contained (no .NET install needed on the shop PC).
-      - name: Publish the tray app
+      # Version: from the tag for releases (agent-v0.2.0 -> 0.2.0), else a CI build number.
+      - name: Version
         shell: pwsh
         run: |
-          dotnet publish agent/QrPrint.Agent.App -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o "$env:RUNNER_TEMP\app" -nologo
-          Copy-Item $env:SUMATRA_PATH "$env:RUNNER_TEMP\app\"
-          Get-ChildItem "$env:RUNNER_TEMP\app" | Format-Table Name, Length -AutoSize
+          $v = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME -replace '^agent-v', '' } else { "0.1.0-ci.$env:GITHUB_RUN_NUMBER" }
+          if ($v -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$') { throw "Bad version '$v' (tag agent-vX.Y.Z)" }
+          "AGENT_VERSION=$v" >> $env:GITHUB_ENV
 
-      # Unpaired, it should sit on the pairing window, not crash.
-      - name: Start the tray app
+      - name: Package
+        shell: pwsh
+        run: ./agent/tools/package.ps1 -Version $env:AGENT_VERSION -Out "$env:RUNNER_TEMP\pkg" -Sumatra $env:SUMATRA_PATH
+
+      # Installed the way a shop does it: unzip, run install.cmd. Unpaired, it should sit on the pairing window.
+      - name: Install from the zip and start
         shell: pwsh
         run: |
-          $p = Start-Process "$env:RUNNER_TEMP\app\QrPrintAgent.exe" -PassThru
+          Expand-Archive "$env:RUNNER_TEMP\pkg\qrprint-agent-$env:AGENT_VERSION-win-x64.zip" "$env:RUNNER_TEMP\unzipped"
+          & "$env:RUNNER_TEMP\unzipped\QR Print Agent\install.cmd" -NoStart
+          if ($LASTEXITCODE) { throw "install.cmd failed ($LASTEXITCODE)" }
+          $exe = Join-Path $env:LOCALAPPDATA 'Programs\QR Print Agent\QrPrintAgent.exe'
+          if (-not (Test-Path (Join-Path $env:LOCALAPPDATA 'Programs\QR Print Agent\SumatraPDF.exe'))) { throw 'SumatraPDF.exe not installed' }
+          $p = Start-Process $exe -PassThru
           Start-Sleep -Seconds 10
           if ($p.HasExited) { throw "QrPrintAgent.exe exited with code $($p.ExitCode)" }
           $p.Refresh()
-          "Running; main window: '$($p.MainWindowTitle)'"
-          Stop-Process -Id $p.Id -Force
+          "Running $((Get-Item $exe).VersionInfo.ProductVersion); window: '$($p.MainWindowTitle)'"
+          & "$env:RUNNER_TEMP\unzipped\QR Print Agent\install.cmd" -Uninstall
+          if (Test-Path $exe) { throw 'uninstall left the app behind' }
 
       - uses: actions/upload-artifact@v4
         with:
-          name: qrprint-agent-win-x64-${{ github.sha }}
-          path: ${{ runner.temp }}/app
+          name: qrprint-agent-${{ env.AGENT_VERSION }}-win-x64
+          path: |
+            ${{ runner.temp }}/pkg/*.zip
+            ${{ runner.temp }}/pkg/*.sha256
           retention-days: 14
+
+  # agent-vX.Y.Z tags: a GitHub Release with the zip that passed every check above.
+  release:
+    name: Release
+    if: github.ref_type == 'tag'
+    needs: [core, windows]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: qrprint-agent-*-win-x64
+          merge-multiple: true
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="${TAG#agent-v}"
+          {
+            echo "QR Print Agent $version for Windows 10 and 11 (64-bit)."
+            echo
+            echo "Unzip, then double-click install.cmd. See README.txt inside."
+            echo
+            echo "SHA-256: \`$(cut -d' ' -f1 ./*.sha256)\`"
+          } > notes.md
+          gh release create "$TAG" ./*.zip ./*.sha256 --repo "$GITHUB_REPOSITORY" --title "QR Print Agent $version" --notes-file notes.md

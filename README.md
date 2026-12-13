@@ -33,7 +33,7 @@ Shop dashboard ── REST + Socket.IO ─────────┘      │
 | API | NestJS 11, Socket.IO, server-sent events |
 | Worker | pg-boss, sharp, pdf-lib, poppler |
 | Data | PostgreSQL (Neon) with Prisma 6, Cloudflare R2 |
-| Print agent | .NET 8 Windows service (in progress; a Node fake agent stands in for tests) |
+| Print agent | .NET 10 Windows tray app, SumatraPDF for silent printing |
 | Infrastructure | Docker Compose, nginx or Caddy, GitHub Actions, GHCR |
 
 ## Repository layout
@@ -43,6 +43,7 @@ apps/
   api/        REST API, customer SSE, dashboard and print-agent sockets, admin endpoints
   web/        Customer app (/s/[slug]), shop dashboard (/dashboard), sign-up, admin (/admin)
   worker/     File checks, page counts, thumbnails, order expiry, nightly cleanup
+agent/        Windows print agent (.NET 10): Core, Windows printing, tray app, Cli, tests
 packages/
   shared/     Schemas, prices, page ranges, order states, printer routing (unit tested)
   db/         Prisma schema and migrations, R2 storage, maintenance jobs, admin CLI
@@ -108,6 +109,15 @@ node scripts/e2e-browser.mjs                  # Brave: the whole customer and da
 node --env-file=.env scripts/e2e-admin.mjs    # Brave: sign-up, approval, staff logins, suspension
 ```
 
+The print agent builds and tests in the .NET SDK container, so no .NET install is needed:
+
+```bash
+agent/dev.sh dotnet test                      # agent Core: claiming, outbox, reprints, print queue watching
+node scripts/dotnet-agent-check.mjs           # the .NET agent (pretend printers) against a live server
+```
+
+Windows-only parts (printers, print queue, SumatraPDF, DPAPI, the tray app) are tested on a Windows runner by `.github/workflows/agent.yml`, which prints real files to a PDF printer and counts the pages.
+
 The end-to-end scripts run against a local stack started with `ENABLE_DEV_ROUTES=true`. They create test data, so never point them at a production database. Set `BROWSER_PATH` to use a Chromium other than Brave, and `HEADED=1` to watch.
 
 ## Deployment
@@ -126,12 +136,17 @@ The first admin is created on the server, inside the running API container. The 
 docker exec qrprint-prod-api-1 node packages/db/dist/admin.js create-admin you@example.com "Your Name"
 ```
 
+## Print agent releases
+
+Push a tag `agent-vX.Y.Z` to build, test and publish a GitHub Release with `qrprint-agent-X.Y.Z-win-x64.zip`. Shops unzip it and double-click `install.cmd` (per user, no admin rights); updating the same way keeps the pairing. Every push that changes `agent/` also uploads a CI build as a workflow artifact. Pilot builds are unsigned, so Windows shows a SmartScreen prompt; the Microsoft Store (MSIX) version comes later.
+
 ## Status
 
 - [x] Customer app, shop dashboard, payments, reports
-- [x] Print routing across PCs and printers (tested with the fake agent)
+- [x] Print routing across PCs and printers
 - [x] Sign-up with approval, admin dashboard, staff logins
 - [x] Production stack, backups, CI/CD
-- [ ] Windows print agent (.NET 8)
+- [x] Windows print agent: pairing, printing, offline queue, tray app, pilot installer
+- [ ] Pilot on real shop PCs, then Microsoft Store (MSIX)
 - [ ] Nepali translation
 - [ ] Payment gateway integrations (Khalti, eSewa, Fonepay)

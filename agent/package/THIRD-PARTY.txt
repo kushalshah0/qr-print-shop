@@ -1,0 +1,17 @@
+SumatraPDF 3.6.1
+----------------
+SumatraPDF.exe is included unmodified. It prints the PDFs and photos.
+Copyright Krzysztof Kowalczyk and contributors.
+Licensed under the GNU General Public License, version 3.
+Source code: https://github.com/sumatrapdfreader/sumatrapdf (tag 3.6.1rel)
+Licence text: https://www.gnu.org/licenses/gpl-3.0.txt
+Official download: https://www.sumatrapdfreader.org/dl/rel/3.6.1/SumatraPDF-3.6.1-64.zip
+
+.NET runtime
+------------
+QrPrintAgent.exe contains the .NET 10 runtime and libraries.
+Copyright .NET Foundation and contributors. MIT licence: https://github.com/dotnet/runtime/blob/main/LICENSE.TXT
+
+SocketIOClient (MIT): https://github.com/doghappy/socket.io-client-csharp
+Microsoft.Data.Sqlite and SQLitePCLRaw (MIT / Apache-2.0), SQLite (public domain):
+https://github.com/dotnet/efcore, https://github.com/ericsink/SQLitePCL.raw, https://sqlite.org

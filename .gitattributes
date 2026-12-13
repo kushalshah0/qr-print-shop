@@ -1,0 +1,4 @@
+# Windows scripts and the files shops read in Notepad keep Windows line endings.
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+agent/package/*.txt text eol=crlf
