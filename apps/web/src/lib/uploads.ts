@@ -41,7 +41,7 @@ export function takeFiles(orderId: string): File[] {
   return files;
 }
 
-function put(url: string, file: File, contentType: string, onProgress: (pct: number) => void): Promise<void> {
+export function put(url: string, file: File, contentType: string, onProgress: (pct: number) => void): Promise<void> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('PUT', url);

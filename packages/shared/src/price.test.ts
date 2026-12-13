@@ -56,3 +56,26 @@ describe('formatRupees', () => {
     expect(formatRupees(12000000)).toBe('Rs 1,20,000');
   });
 });
+
+describe('layout prices', () => {
+  const rules = [
+    { colorMode: 'color' as const, sides: 'single' as const, paperSize: 'A4' as const, layout: 'fit' as const, pricePerPagePaisa: 1000, minOrderPaisa: 0 },
+    { colorMode: 'color' as const, sides: 'single' as const, paperSize: 'A4' as const, layout: 'passport' as const, pricePerPagePaisa: 5000, minOrderPaisa: 0 },
+  ];
+  it('prices a passport sheet with its own rate and a two-up page as a normal page', () => {
+    expect(priceFile(rules, { pageCount: 1, copies: 2, colorMode: 'color', sides: 'single', layout: 'passport' }).pricePaisa).toBe(10000);
+    expect(priceFile(rules, { pageCount: 1, copies: 1, colorMode: 'color', sides: 'single', layout: 'n_up' }).pricePaisa).toBe(1000);
+  });
+  it('says when the shop has no price for a layout', () => {
+    expect(() => priceFile(rules, { pageCount: 1, copies: 1, colorMode: 'bw', sides: 'single', layout: 'passport' })).toThrow('does not print B/W passport');
+  });
+});
+
+describe('ID card copy price', () => {
+  const page = { colorMode: 'bw' as const, sides: 'single' as const, paperSize: 'A4' as const, layout: 'fit' as const, pricePerPagePaisa: 200, minOrderPaisa: 0 };
+  it('costs one page unless the shop sets its own price', () => {
+    expect(priceFile([page], { pageCount: 1, copies: 3, colorMode: 'bw', sides: 'single', layout: 'id_card' }).pricePaisa).toBe(600);
+    const own = { ...page, layout: 'id_card' as const, pricePerPagePaisa: 1000 };
+    expect(priceFile([page, own], { pageCount: 1, copies: 1, colorMode: 'bw', sides: 'single', layout: 'id_card' }).pricePaisa).toBe(1000);
+  });
+});

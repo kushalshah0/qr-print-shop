@@ -13,6 +13,8 @@ import {
   updateFileOptionsSchema,
   UploadUrlInput,
   uploadUrlSchema,
+  idCardSchema,
+  IdCardInput,
 } from '@qrprint/shared';
 import { StreamLimits } from '../common/shop-limits';
 import { UuidPipe } from '../common/uuid.pipe';
@@ -44,6 +46,13 @@ export class OrdersController {
   @Throttle({ default: { limit: 30, ttl: 60_000 } })
   uploadUrl(@Param('id', UuidPipe) id: string, @Body(new ZodPipe(uploadUrlSchema)) body: UploadUrlInput) {
     return this.orders.createUploadUrl(id, body);
+  }
+
+  /** ID card copy: one file with two photos. Returns two upload URLs; register with POST :id/files once both are uploaded. */
+  @Post(':id/id-cards')
+  @Throttle({ default: { limit: 15, ttl: 60_000 } })
+  idCard(@Param('id', UuidPipe) id: string, @Body(new ZodPipe(idCardSchema)) body: IdCardInput) {
+    return this.orders.createIdCard(id, body);
   }
 
   @Post(':id/files')

@@ -1,5 +1,5 @@
 import { ConflictException, GoneException, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { Agent, notifyOrderChanged, Order, OrderFile, PrintEventKind } from '@qrprint/db';
+import { Agent, fileKeys, notifyOrderChanged, Order, OrderFile, PrintEventKind } from '@qrprint/db';
 import {
   AgentJob,
   AgentStatusInput,
@@ -30,15 +30,16 @@ type FileWithOrder = OrderFile & { order: Order };
 const printersOf = (agent: Pick<Agent, 'printers'> | null | undefined) => (agent?.printers ?? []) as unknown as PrinterInfo[];
 
 /** SumatraPDF settings for the file on its assigned printer (`printers` = that PC's list). */
-function printSettingsFor(f: Pick<OrderFile, 'copies' | 'sides' | 'colorMode' | 'printerName'>, kind: AgentJob['kind'], pages: string | null, printers: PrinterInfo[]) {
+function printSettingsFor(f: Pick<OrderFile, 'copies' | 'sides' | 'colorMode' | 'printerName' | 'layout' | 'paperSize'>, kind: AgentJob['kind'], pages: string | null, printers: PrinterInfo[]) {
   const printer = printers.find((p) => p.name === f.printerName) ?? {};
-  return sumatraPrintSettings({ copies: f.copies, pages, sides: f.sides, colorMode: f.colorMode, kind }, printer);
+  return sumatraPrintSettings({ copies: f.copies, pages, sides: f.sides, colorMode: f.colorMode, kind, layout: f.layout, paperSize: f.paperSize }, printer);
 }
 
 /** `printers` is the assigned PC's printer list (for duplex support). */
 export function toAgentJob(f: FileWithOrder, printers: PrinterInfo[] = []): AgentJob {
-  const kind = f.kind === 'pdf' ? 'pdf' : 'photo';
   const printKey = f.printKey ?? '';
+  // A photo with a layout prints the A4 page the worker built for it.
+  const kind = f.kind === 'pdf' || printKey.endsWith('.pdf') ? 'pdf' : 'photo';
   const contentType = kind === 'pdf' ? 'application/pdf' : printKey.endsWith('.png') || f.declaredType === 'image/png' ? 'image/png' : 'image/jpeg';
   const pages = kind === 'pdf' && f.pageRange && f.pageCount ? formatPageList(parsePageRange(f.pageRange, f.pageCount)) : null;
   return {
@@ -146,12 +147,12 @@ export class PrintJobsService {
     const slots: PrinterSlot[] = online.flatMap((a) => {
       const printers = printersOf(a);
       const roles = printerRoles(printers, (a.settings ?? {}) as Record<string, string>, (a.printerRoles ?? {}) as Record<string, unknown>);
-      return printers.map((p) => ({ agentId: a.id, printer: p.name, role: roles[p.name] ?? 'off', load: loadOf(a.id, p.name) }));
+      return printers.map((p) => ({ agentId: a.id, printer: p.name, role: roles[p.name] ?? 'off', load: loadOf(a.id, p.name), paperSizes: p.paperSizes }));
     });
 
     for (const f of todo) {
       const candidates = pinned(f) ? slots.filter((s) => s.agentId === f.agentId) : slots;
-      const slot = pickPrinter(f.colorMode, candidates);
+      const slot = pickPrinter(f.colorMode, candidates, f.paperSize);
       if (!slot) continue; // no printer takes it (yet): it waits, and the board shows "Waiting for a printer"
       const { count } = await db.orderFile.updateMany({
         where: { id: f.id, status: 'processed', agentId: f.agentId, printerName: f.printerName },
@@ -259,7 +260,7 @@ export class PrintJobsService {
 
   /** "Delete files from R2 right after the job is marked done." Page counts and prices stay for reports. */
   private async deleteStoredFile(file: OrderFile) {
-    const keys = [file.storageKey, file.printKey, file.thumbnailKey].filter((k): k is string => !!k);
+    const keys = fileKeys(file);
     try {
       await this.storage.deleteMany(keys);
       await this.prisma.db.orderFile.update({ where: { id: file.id }, data: { filesDeletedAt: new Date() } });

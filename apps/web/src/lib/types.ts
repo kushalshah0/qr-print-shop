@@ -1,4 +1,4 @@
-import type { ColorMode, FileStatus, PaymentMethod, PaymentMode, PaymentStatus, Sides } from '@qrprint/shared/enums';
+import type { ColorMode, FileStatus, Layout, PaperSize, PaymentMethod, PaymentMode, PaymentStatus, Sides } from '@qrprint/shared/enums';
 import type { OrderStatus, QueueColumn } from '@qrprint/shared/order-state';
 
 export interface ShopView {
@@ -23,6 +23,11 @@ export interface OrderFileView {
   copies: number;
   colorMode: ColorMode;
   sides: Sides;
+  paperSize: PaperSize;
+  layout: Layout;
+  perPage: number | null;
+  /** ID card copies: card or paper certificate. */
+  doc: 'card' | 'paper' | null;
   pageRange: string | null;
   billablePages: number;
   pricePaisa: number;
@@ -44,6 +49,10 @@ export interface OrderView {
   qrCodes: { id: string; label: string; imageUrl: string }[];
   payAtPickup: { limitPaisa: number } | null;
   qrLabels: string[];
+  /** Per-sheet prices for photo layouts (passport), while the order is a draft. */
+  layoutPrices: { layout: Layout; colorMode: ColorMode; pricePerPagePaisa: number }[];
+  /** Page prices by paper size (A4, and A3 or Legal if the shop offers them), while a draft. */
+  pagePrices: { paperSize: PaperSize; colorMode: ColorMode; sides: Sides; pricePerPagePaisa: number }[];
   files: OrderFileView[];
 }
 
@@ -68,6 +77,10 @@ export interface QueueItem {
     copies: number;
     colorMode: ColorMode;
     sides: Sides;
+    paperSize: PaperSize;
+    layout: Layout;
+    perPage: number | null;
+    doc: 'card' | 'paper' | null;
     status: FileStatus;
     error: string | null;
     /** The printer and PC the server gave it to. */

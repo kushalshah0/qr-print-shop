@@ -18,6 +18,20 @@ export function StartUpload({ slug, disabled }: { slug: string; disabled: boolea
 
   useEffect(() => setPrevious(lastOrder(slug)), [slug]);
 
+  /** "ID card copy": start an order and go straight to the front-and-back screen. */
+  async function startIdCard() {
+    setBusy(true);
+    setError(null);
+    try {
+      const order = await api<OrderView>('/orders', { method: 'POST', json: { shopSlug: slug } });
+      rememberOrder(slug, order);
+      router.push(`/s/${slug}/o/${order.id}?step=idcard`);
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : t.errors.generic);
+      setBusy(false);
+    }
+  }
+
   async function onPick(files: FileList | null) {
     if (!files || files.length === 0) return;
     setBusy(true);
@@ -47,10 +61,15 @@ export function StartUpload({ slug, disabled }: { slug: string; disabled: boolea
       )}
       <input ref={input} type="file" multiple accept={ACCEPT} className="sr-only" tabIndex={-1} aria-hidden onChange={(e) => onPick(e.target.files)} />
       <BottomBar>
-        <Button className="w-full" disabled={disabled} busy={busy} onClick={() => input.current?.click()}>
-          {busy && <Spinner />}
-          {t.shop.upload}
-        </Button>
+        <div className="flex w-full gap-2">
+          <Button variant="outline" className="flex-none" disabled={disabled || busy} onClick={startIdCard}>
+            {t.idCard.start}
+          </Button>
+          <Button className="flex-1" disabled={disabled} busy={busy} onClick={() => input.current?.click()}>
+            {busy && <Spinner />}
+            {t.shop.upload}
+          </Button>
+        </div>
       </BottomBar>
     </>
   );

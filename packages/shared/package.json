@@ -58,6 +58,18 @@
     "./accounts": {
       "types": "./dist/accounts.d.ts",
       "default": "./dist/accounts.js"
+    },
+    "./layouts": {
+      "types": "./dist/layouts.d.ts",
+      "default": "./dist/layouts.js"
+    },
+    "./id-card": {
+      "types": "./dist/id-card.d.ts",
+      "default": "./dist/id-card.js"
+    },
+    "./card-detect": {
+      "types": "./dist/card-detect.d.ts",
+      "default": "./dist/card-detect.js"
     }
   }
 }

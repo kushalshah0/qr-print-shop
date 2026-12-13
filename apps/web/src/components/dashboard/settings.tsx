@@ -24,11 +24,22 @@ interface ShopSettings {
   payAtPickupLimitPaisa: number;
   minOrderPaisa: number;
   prices: Rule[];
+  sizePrices: { paperSize: 'A3' | 'Legal'; colorMode: 'bw' | 'color'; sides: 'single' | 'double'; pricePerPagePaisa: number }[];
+  layoutPrices: { layout: 'passport' | 'id_card'; colorMode: 'bw' | 'color'; pricePerPagePaisa: number }[];
   qrCodes: { id: string; label: string; enabled: boolean; imageUrl: string }[];
 }
 
 const s = t.settings;
 const MAX_QR_BYTES = 2 * 1024 * 1024;
+const LAYOUT_KEYS = [
+  ['passport', 'bw'],
+  ['passport', 'color'],
+  ['id_card', 'bw'],
+  ['id_card', 'color'],
+] as const;
+const SIZE_KEYS = (['A3', 'Legal'] as const).flatMap((size) =>
+  (['bw', 'color'] as const).flatMap((c) => (['single', 'double'] as const).map((sd) => [size, c, sd] as const)),
+);
 const RULES: { colorMode: Rule['colorMode']; sides: Rule['sides'] }[] = [
   { colorMode: 'bw', sides: 'single' },
   { colorMode: 'bw', sides: 'double' },
@@ -305,6 +316,20 @@ function PricesSection({ token, data, onSaved }: SectionProps) {
   const initial = () => ({
     ...Object.fromEntries(RULES.map((r) => [`${r.colorMode}:${r.sides}`, toRupees(rate(r.colorMode, r.sides))])),
     min: toRupees(data.minOrderPaisa),
+    // Blank A3/Legal price: that paper isn't offered.
+    ...Object.fromEntries(
+      SIZE_KEYS.map(([size, c, sd]) => {
+        const p = data.sizePrices.find((r) => r.paperSize === size && r.colorMode === c && r.sides === sd)?.pricePerPagePaisa;
+        return [`${size}:${c}:${sd}`, p == null ? '' : toRupees(p)];
+      }),
+    ),
+    // Blank passport price: not offered in that colour. Blank ID card price: costs one page.
+    ...Object.fromEntries(
+      LAYOUT_KEYS.map(([layout, c]) => {
+        const p = data.layoutPrices.find((r) => r.layout === layout && r.colorMode === c)?.pricePerPagePaisa;
+        return [`${layout}:${c}`, p == null ? '' : toRupees(p)];
+      }),
+    ),
   });
   const [form, setForm] = useState<Record<string, string>>(initial);
   const { busy, error, saved, save, setError } = useSave(token, onSaved);
@@ -315,7 +340,17 @@ function PricesSection({ token, data, onSaved }: SectionProps) {
     const rules = RULES.map((r) => ({ ...r, pricePerPagePaisa: toPaisa(form[`${r.colorMode}:${r.sides}`] ?? '') }));
     const min = toPaisa(form.min ?? '');
     if (min === null || rules.some((r) => r.pricePerPagePaisa === null)) return setError(s.prices.invalid);
-    void save('/shop/prices', 'PUT', { minOrderPaisa: min, rules });
+    const layoutPrices = LAYOUT_KEYS.map(([layout, c]) => {
+      const v = (form[`${layout}:${c}`] ?? '').trim();
+      return { layout, colorMode: c, pricePerPagePaisa: v === '' ? null : toPaisa(v), typed: v !== '' };
+    });
+    if (layoutPrices.some((r) => r.typed && r.pricePerPagePaisa === null)) return setError(s.prices.invalid);
+    const sizeRules = SIZE_KEYS.map(([paperSize, colorMode, sides]) => {
+      const v = (form[`${paperSize}:${colorMode}:${sides}`] ?? '').trim();
+      return { paperSize, colorMode, sides, pricePerPagePaisa: v === '' ? null : toPaisa(v), typed: v !== '' };
+    });
+    if (sizeRules.some((r) => r.typed && r.pricePerPagePaisa === null)) return setError(s.prices.invalid);
+    void save('/shop/prices', 'PUT', { minOrderPaisa: min, rules, layoutPrices: layoutPrices.map(({ typed: _, ...r }) => r), sizeRules: sizeRules.map(({ typed: _, ...r }) => r) });
   };
 
   const input = (key: string, label: string) => (
@@ -359,6 +394,42 @@ function PricesSection({ token, data, onSaved }: SectionProps) {
           })}
         </tbody>
       </table>
+      {(['A3', 'Legal'] as const).map((size) => (
+        <fieldset key={size} className="grid gap-2">
+          <legend className="font-semibold">{s.prices.sizeTitle(size)}</legend>
+          <p className="text-small text-graphite">{s.prices.sizeHint(size)}</p>
+          <div className="grid grid-cols-2 gap-2 sm:max-w-md">
+            {(['bw', 'color'] as const).flatMap((c) =>
+              (['single', 'double'] as const).map((sd) => {
+                const label = `${c === 'bw' ? s.prices.bw : s.prices.colour}, ${sd === 'single' ? s.prices.oneSide : s.prices.bothSides}`;
+                return (
+                  <label key={`${c}:${sd}`} className="grid gap-1">
+                    <span className={labelText}>{label}</span>
+                    {input(`${size}:${c}:${sd}`, s.prices.sizeLabel(size, label))}
+                  </label>
+                );
+              }),
+            )}
+          </div>
+        </fieldset>
+      ))}
+      {(['passport', 'id_card'] as const).map((layout) => (
+        <fieldset key={layout} className="grid gap-2">
+          <legend className="font-semibold">{s.prices.layoutTitle[layout]}</legend>
+          <p className="text-small text-graphite">{s.prices.layoutHint[layout]}</p>
+          <div className="grid grid-cols-2 gap-2 sm:max-w-md">
+            {(['bw', 'color'] as const).map((c) => {
+              const kind = c === 'bw' ? s.prices.bw : s.prices.colour;
+              return (
+                <label key={c} className="grid gap-1">
+                  <span className={labelText}>{kind}</span>
+                  {input(`${layout}:${c}`, s.prices.layoutLabel(s.prices.layoutTitle[layout], kind))}
+                </label>
+              );
+            })}
+          </div>
+        </fieldset>
+      ))}
       <label className="grid gap-1 sm:max-w-60">
         <span className={labelText}>{s.prices.minOrder}</span>
         {input('min', s.prices.minOrder)}

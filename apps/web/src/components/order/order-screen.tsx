@@ -11,6 +11,7 @@ import { PolicyLinks } from '@/components/policy-page';
 import { ACCEPT, forgetOrder, precheck, takeFiles, uploadFile } from '@/lib/uploads';
 import { BottomBar, Button, ErrorNote, InkStrip, Spinner } from '../ui';
 import { FileOptions, FileRow, UploadingRow } from './file-row';
+import { IdCardStep } from './id-card-step';
 import { PickupSlip, SlipTone } from './pickup-slip';
 import { ReadyAlert } from './ready-alert';
 
@@ -51,7 +52,15 @@ export function OrderScreen({ slug, orderId, step }: { slug: string; orderId: st
   const offline = !live && <p className="mb-3 text-small text-graphite">{t.status.offline}</p>;
 
   if (order.status === 'draft') {
-    return step === 'pay' ? <PayChoice order={order} apply={apply} /> : <FilesStep order={order} apply={apply} />;
+    if (step === 'pay') return <PayChoice order={order} apply={apply} />;
+    if (step === 'idcard') {
+      return (
+        <Shell slug={order.shop.slug} shopName={order.shop.name}>
+          <IdCardStep order={order} apply={apply} />
+        </Shell>
+      );
+    }
+    return <FilesStep order={order} apply={apply} />;
   }
   if (order.status === 'awaiting_payment' && order.paymentMethod === 'static_qr') {
     return <QrPay order={order} apply={apply} banner={offline} />;
@@ -153,7 +162,7 @@ function FilesStep({ order, apply }: { order: OrderView; apply: (o: OrderView) =
 
       <ul className="mt-5 divide-y divide-hairline rounded-sheet border border-hairline bg-sheet">
         {files.map((f) => (
-          <FileRow key={f.id} file={f} onChange={(opts) => change(f.id, opts)} onRemove={() => remove(f.id)} />
+          <FileRow key={f.id} file={f} layoutPrices={order.layoutPrices} pagePrices={order.pagePrices} onChange={(opts) => change(f.id, opts)} onRemove={() => remove(f.id)} />
         ))}
         {uploads.map((u) => (
           <UploadingRow key={u.key} name={u.name} pct={u.pct} error={u.error} onDismiss={() => setUploads((x) => x.filter((y) => y.key !== u.key))} />
@@ -175,9 +184,14 @@ function FilesStep({ order, apply }: { order: OrderView; apply: (o: OrderView) =
           e.target.value = '';
         }}
       />
-      <Button variant="quiet" className="mt-2" onClick={() => input.current?.click()}>
-        + {t.files.addMore}
-      </Button>
+      <div className="mt-2 flex flex-wrap gap-x-6">
+        <Button variant="quiet" onClick={() => input.current?.click()}>
+          + {t.files.addMore}
+        </Button>
+        <Button variant="quiet" onClick={() => router.push(`/s/${order.shop.slug}/o/${order.id}?step=idcard`)}>
+          {t.idCard.addButton}
+        </Button>
+      </div>
 
       <BottomBar>
         <div className="min-w-0 flex-1">

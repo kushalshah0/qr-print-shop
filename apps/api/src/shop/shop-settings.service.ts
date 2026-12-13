@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, Shop, storageKeys } from '@qrprint/db';
 import {
+  type Layout,
   nextOpening,
   OpenHours,
   QrCodeUpdateInput,
@@ -57,8 +58,9 @@ export class ShopSettingsService {
   async get(shopId: string) {
     const shop = await this.prisma.db.shop.findUniqueOrThrow({
       where: { id: shopId },
-      include: { priceRules: { where: { paperSize: 'A4', layout: 'fit' } }, qrCodes: { orderBy: { createdAt: 'asc' } } },
+      include: { priceRules: true, qrCodes: { orderBy: { createdAt: 'asc' } } },
     });
+    const pageRules = shop.priceRules.filter((r) => r.layout === 'fit' && r.paperSize === 'A4');
     return {
       slug: shop.slug,
       name: shop.name,
@@ -68,8 +70,16 @@ export class ShopSettingsService {
       ...openState(shop),
       allowPayAtPickup: shop.allowPayAtPickup,
       payAtPickupLimitPaisa: shop.payAtPickupLimitPaisa,
-      minOrderPaisa: shopMinOrder(shop.priceRules),
-      prices: shop.priceRules.map((r) => ({ colorMode: r.colorMode, sides: r.sides, pricePerPagePaisa: r.pricePerPagePaisa })),
+      minOrderPaisa: shopMinOrder(pageRules),
+      prices: pageRules.map((r) => ({ colorMode: r.colorMode, sides: r.sides, pricePerPagePaisa: r.pricePerPagePaisa })),
+      // Per sheet; a missing one is not offered to customers.
+      // Page prices on A3 and Legal; a missing one is not offered.
+      sizePrices: shop.priceRules
+        .filter((r) => r.layout === 'fit' && r.paperSize !== 'A4')
+        .map((r) => ({ paperSize: r.paperSize, colorMode: r.colorMode, sides: r.sides, pricePerPagePaisa: r.pricePerPagePaisa })),
+      layoutPrices: shop.priceRules
+        .filter((r) => r.layout !== 'fit' && r.paperSize === 'A4')
+        .map((r) => ({ layout: r.layout, colorMode: r.colorMode, pricePerPagePaisa: r.pricePerPagePaisa })),
       qrCodes: await Promise.all(
         shop.qrCodes.map(async (q) => ({ id: q.id, label: q.label, enabled: q.enabled, imageUrl: await this.storage.downloadUrl(q.imageKey, 3600) })),
       ),
@@ -87,19 +97,47 @@ export class ShopSettingsService {
     return this.get(user.shopId);
   }
 
-  /** The four A4 rates and the minimum order. New prices apply to orders not yet checked out. */
+  /**
+   * The four A4 rates, the minimum order, and optional per-sheet prices for passport sheets and
+   * ID card copies (null removes one). New prices apply to orders not yet checked out.
+   */
   async setPrices(user: ShopUserContext, input: ShopPricesInput) {
     this.ownerOnly(user);
-    await this.prisma.db.$transaction(
-      input.rules.map((r) =>
-        this.prisma.db.priceRule.upsert({
-          where: { shopId_colorMode_sides_paperSize_layout: { shopId: user.shopId, colorMode: r.colorMode, sides: r.sides, paperSize: 'A4', layout: 'fit' } },
-          create: { shopId: user.shopId, colorMode: r.colorMode, sides: r.sides, paperSize: 'A4', layout: 'fit', pricePerPagePaisa: r.pricePerPagePaisa, minOrderPaisa: input.minOrderPaisa },
+    const { shopId } = user;
+    const db = this.prisma.db;
+    const key = (colorMode: 'bw' | 'color', sides: 'single' | 'double', layout: Layout) => ({
+      shopId_colorMode_sides_paperSize_layout: { shopId, colorMode, sides, paperSize: 'A4' as const, layout },
+    });
+    await db.$transaction([
+      ...input.rules.map((r) =>
+        db.priceRule.upsert({
+          where: key(r.colorMode, r.sides, 'fit'),
+          create: { shopId, colorMode: r.colorMode, sides: r.sides, paperSize: 'A4', layout: 'fit', pricePerPagePaisa: r.pricePerPagePaisa, minOrderPaisa: input.minOrderPaisa },
           update: { pricePerPagePaisa: r.pricePerPagePaisa, minOrderPaisa: input.minOrderPaisa },
         }),
       ),
-    );
-    return this.get(user.shopId);
+      ...(input.layoutPrices ?? []).map((r) =>
+        r.pricePerPagePaisa == null
+          ? db.priceRule.deleteMany({ where: { shopId, colorMode: r.colorMode, sides: 'single', paperSize: 'A4', layout: r.layout } })
+          : db.priceRule.upsert({
+              where: key(r.colorMode, 'single', r.layout),
+              create: { shopId, colorMode: r.colorMode, sides: 'single', paperSize: 'A4', layout: r.layout, pricePerPagePaisa: r.pricePerPagePaisa, minOrderPaisa: input.minOrderPaisa },
+              update: { pricePerPagePaisa: r.pricePerPagePaisa },
+            }),
+      ),
+      ...(input.sizeRules ?? []).map((r) =>
+        r.pricePerPagePaisa == null
+          ? db.priceRule.deleteMany({ where: { shopId, colorMode: r.colorMode, sides: r.sides, paperSize: r.paperSize, layout: 'fit' } })
+          : db.priceRule.upsert({
+              where: { shopId_colorMode_sides_paperSize_layout: { shopId, colorMode: r.colorMode, sides: r.sides, paperSize: r.paperSize, layout: 'fit' } },
+              create: { shopId, colorMode: r.colorMode, sides: r.sides, paperSize: r.paperSize, layout: 'fit', pricePerPagePaisa: r.pricePerPagePaisa, minOrderPaisa: input.minOrderPaisa },
+              update: { pricePerPagePaisa: r.pricePerPagePaisa },
+            }),
+      ),
+      // Every rule carries the same minimum order (the shop's minimum is the highest of them).
+      db.priceRule.updateMany({ where: { shopId }, data: { minOrderPaisa: input.minOrderPaisa } }),
+    ]);
+    return this.get(shopId);
   }
 
   /** The shop's own payment QR (Fonepay, eSewa, Khalti, bank). Stored privately; customers see it only at checkout. */

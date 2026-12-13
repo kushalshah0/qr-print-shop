@@ -14,6 +14,10 @@ describe('sumatraPrintSettings', () => {
   it('omits the page list for all pages and fits photos', () => {
     expect(sumatraPrintSettings({ copies: 1, pages: null, sides: 'single', colorMode: 'color', kind: 'photo' })).toBe('1x,simplex,color,fit');
   });
+  it('prints built layouts (passport sheet, two-up) at real size', () => {
+    expect(sumatraPrintSettings({ copies: 2, pages: null, sides: 'single', colorMode: 'color', kind: 'pdf', layout: 'passport' })).toBe('2x,simplex,color,noscale');
+    expect(sumatraPrintSettings({ copies: 1, pages: null, sides: 'single', colorMode: 'bw', kind: 'pdf', layout: 'fit' })).toBe('1x,simplex,monochrome');
+  });
 });
 
 describe('choosePrinter', () => {
@@ -95,5 +99,21 @@ describe('pickPrinter', () => {
     expect(pickPrinter('bw', slots)?.printer).toBe('HP');
     expect(pickPrinter('color', slots)).toBeNull();
     expect(pickPrinter('bw', [slot('pc1', 'HP', 'off', 0)])).toBeNull();
+  });
+});
+
+describe('paper sizes', () => {
+  it('asks for the paper and enlarges an A4 PDF onto A3', () => {
+    expect(sumatraPrintSettings({ copies: 1, pages: null, sides: 'single', colorMode: 'bw', kind: 'pdf', paperSize: 'A3' })).toBe('1x,simplex,monochrome,fit,paper=A3');
+    expect(sumatraPrintSettings({ copies: 1, pages: null, sides: 'single', colorMode: 'bw', kind: 'pdf', paperSize: 'Legal', layout: 'id_card' })).toBe('1x,simplex,monochrome,noscale,paper=legal');
+    expect(sumatraPrintSettings({ copies: 1, pages: null, sides: 'single', colorMode: 'bw', kind: 'pdf', paperSize: 'A4' })).toBe('1x,simplex,monochrome');
+  });
+  it('sends A3 only to printers that list it, or that report no sizes', () => {
+    const a4only = { agentId: 'a', printer: 'Laser', role: 'both' as const, load: 0, paperSizes: ['A4', 'Legal'] };
+    const a3 = { agentId: 'a', printer: 'Wide', role: 'both' as const, load: 5, paperSizes: ['A4', 'A3'] };
+    expect(pickPrinter('bw', [a4only, a3], 'A3')?.printer).toBe('Wide');
+    expect(pickPrinter('bw', [a4only, a3], 'A4')?.printer).toBe('Laser');
+    expect(pickPrinter('bw', [a4only], 'A3')).toBeNull();
+    expect(pickPrinter('bw', [{ ...a4only, paperSizes: undefined }], 'A3')?.printer).toBe('Laser');
   });
 });

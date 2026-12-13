@@ -1,7 +1,7 @@
 import type { PrismaClient } from '@prisma/client';
 import { nextOrderStatus } from '@qrprint/shared';
 import { notifyOrderChanged } from './notify';
-import type { Storage } from './storage';
+import { fileKeys, type Storage } from './storage';
 
 /** Customer files never stay longer than this, printed or not (Security and privacy). */
 export const FILE_RETENTION_MS = 24 * 60 * 60 * 1000;
@@ -46,7 +46,7 @@ export async function expireOrders(db: PrismaClient, storage: Storage, log: Log,
 async function deleteOrderFiles(db: PrismaClient, storage: Storage, orderId: string): Promise<void> {
   const files = await db.orderFile.findMany({ where: { orderId, filesDeletedAt: null } });
   if (!files.length) return;
-  await storage.deleteMany(files.flatMap((f) => [f.storageKey, f.printKey, f.thumbnailKey].filter((k): k is string => !!k)));
+  await storage.deleteMany(files.flatMap(fileKeys));
   await db.orderFile.updateMany({ where: { id: { in: files.map((f) => f.id) } }, data: { filesDeletedAt: new Date() } });
 }
 
@@ -61,7 +61,7 @@ export async function cleanupFiles(db: PrismaClient, storage: Storage, log: Log,
   for (;;) {
     const batch = await db.orderFile.findMany({ where: { filesDeletedAt: null, createdAt: { lt: cutoff } }, take: 500 });
     if (!batch.length) break;
-    await storage.deleteMany(batch.flatMap((f) => [f.storageKey, f.printKey, f.thumbnailKey].filter((k): k is string => !!k)));
+    await storage.deleteMany(batch.flatMap(fileKeys));
     await db.orderFile.updateMany({ where: { id: { in: batch.map((f) => f.id) } }, data: { filesDeletedAt: now } });
     files += batch.length;
   }

@@ -1,9 +1,10 @@
 'use client';
 
+import { N_UP_COUNTS, PASSPORT_COUNTS } from '@qrprint/shared/layouts';
 import { formatRupees } from '@qrprint/shared/price';
 import { useEffect, useRef, useState } from 'react';
 import { t } from '@/i18n';
-import type { OrderFileView } from '@/lib/types';
+import type { OrderFileView, OrderView } from '@/lib/types';
 import { ErrorNote, Segmented, Spinner } from '../ui';
 
 export interface FileOptions {
@@ -11,6 +12,9 @@ export interface FileOptions {
   colorMode?: 'bw' | 'color';
   sides?: 'single' | 'double';
   pageRange?: string | null;
+  layout?: 'fit' | 'passport' | 'n_up';
+  paperSize?: 'A4' | 'A3' | 'Legal';
+  perPage?: number | null;
 }
 
 function Thumb({ file }: { file: Pick<OrderFileView, 'thumbnailUrl' | 'kind'> | null }) {
@@ -59,10 +63,14 @@ export function UploadingRow({ name, pct, error, onDismiss }: { name: string; pc
 /** A file on the server: checking, rejected, or ready with its print options. */
 export function FileRow({
   file,
+  layoutPrices = [],
+  pagePrices = [],
   onChange,
   onRemove,
 }: {
   file: OrderFileView;
+  layoutPrices?: OrderView['layoutPrices'];
+  pagePrices?: OrderView['pagePrices'];
   onChange: (opts: FileOptions) => Promise<string | null>;
   onRemove: () => void;
 }) {
@@ -80,6 +88,33 @@ export function FileRow({
   const ready = file.status === 'processed';
   const rejected = file.status === 'rejected';
   const isPdf = file.kind === 'pdf';
+  const isPhoto = file.kind === 'photo';
+  const isIdCard = file.layout === 'id_card';
+  // A photo (new layout) or ID card copy (new paper) goes back to the worker; keep its options on screen meanwhile.
+  const building = file.status === 'processing' && (isPhoto || (isIdCard && file.kind === 'id_card'));
+  // Paper sizes the shop has a price for (A4 always); photo layouts are A4 only.
+  const papers = (['A4', 'A3', 'Legal'] as const).filter((p) => p === 'A4' || pagePrices.some((r) => r.paperSize === p));
+  const passportPrices = layoutPrices.filter((p) => p.layout === 'passport');
+  const passportColours = new Set(passportPrices.map((p) => p.colorMode));
+  const layoutOptions = [
+    { value: 'fit' as const, label: t.files.layouts.fit },
+    { value: 'n_up' as const, label: t.files.layouts.n_up },
+    ...(passportPrices.length ? [{ value: 'passport' as const, label: t.files.layouts.passport }] : []),
+  ];
+  const layout = file.layout === 'id_card' ? 'fit' : file.layout;
+  const passportRate = passportPrices.find((p) => p.colorMode === file.colorMode)?.pricePerPagePaisa;
+
+  function chooseLayout(next: 'fit' | 'passport' | 'n_up') {
+    // Layouts print on A4; passport sheets come in the colours the shop prices them in.
+    const paper = next !== 'fit' && file.paperSize !== 'A4' ? { paperSize: 'A4' as const } : {};
+    if (next === 'passport' && !passportColours.has(file.colorMode)) {
+      return set({ layout: next, ...paper, colorMode: passportColours.has('color') ? 'color' : 'bw' });
+    }
+    return set({ layout: next, ...paper });
+  }
+
+  const photoLine =
+    layout === 'passport' ? t.files.layoutLine.passport(file.perPage ?? 0) : layout === 'n_up' ? t.files.layoutLine.n_up(file.perPage ?? 0) : t.files.photo;
 
   function changeCopies(next: number) {
     const value = Math.min(100, Math.max(1, next));
@@ -110,13 +145,13 @@ export function FileRow({
             {ready && <p className="figures flex-none text-lead">{formatRupees(file.pricePaisa)}</p>}
           </div>
           {file.status === 'processing' && (
-            <p className="mt-1 flex items-center gap-2 text-small text-graphite">
-              <Spinner className="h-3 w-3" /> {t.files.checking}
+            <p className="mt-1 flex items-center gap-2 text-small text-graphite" role="status">
+              <Spinner className="h-3 w-3" /> {building ? t.files.building : isIdCard ? t.idCard.straightening : t.files.checking}
             </p>
           )}
           {ready && (
             <p className="mt-1 text-small text-graphite">
-              {isPdf ? t.files.pages(file.pageCount ?? 0) : t.files.photo}
+              {isIdCard ? t.idCard.line(file.doc, file.paperSize) : isPdf ? t.files.pages(file.pageCount ?? 0) : photoLine}
               {isPdf && file.pageRange ? ` · ${t.files.pageRange.toLowerCase()} ${file.pageRange}` : ''}
             </p>
           )}
@@ -129,11 +164,39 @@ export function FileRow({
         </div>
       </div>
 
-      {ready && (
-        <div className="mt-4 grid gap-3">
+      {(ready || building) && (
+        <fieldset disabled={building} className="mt-4 grid min-w-0 gap-3 disabled:opacity-60">
+          {isPhoto && (
+            <div className="grid gap-2">
+              <span className="text-small font-semibold text-graphite">{t.files.layout}</span>
+              <Segmented label={t.files.layout} value={layout} onChange={chooseLayout} options={layoutOptions} />
+              {layout === 'n_up' && (
+                <Segmented
+                  label={t.files.perPage}
+                  value={String(file.perPage ?? 2)}
+                  onChange={(v) => set({ perPage: Number(v) })}
+                  options={N_UP_COUNTS.map((n) => ({ value: String(n), label: `${n} ${t.files.perPageShort}` }))}
+                />
+              )}
+              {layout === 'passport' && (
+                <Segmented
+                  label={t.files.passportCount}
+                  value={String(file.perPage ?? 8)}
+                  onChange={(v) => set({ perPage: Number(v) })}
+                  options={PASSPORT_COUNTS.map((n) => ({ value: String(n), label: String(n) }))}
+                />
+              )}
+              {layout !== 'fit' && (
+                <p className="text-small text-graphite">
+                  {layout === 'passport' ? t.files.passportHint : t.files.nUpHint}
+                  {layout === 'passport' && passportRate != null && <> {t.files.passportPrice(passportRate)}.</>}
+                </p>
+              )}
+            </div>
+          )}
           <div className="flex items-center justify-between gap-4">
             <span className="text-small font-semibold text-graphite" id={`copies-${file.id}`}>
-              {t.files.copies}
+              {layout === 'fit' || isIdCard ? t.files.copies : t.files.sheets}
             </span>
             <div className="flex items-center rounded-sheet border border-hairline" role="group" aria-labelledby={`copies-${file.id}`}>
               <button className="h-11 w-12 text-lead disabled:opacity-40" aria-label={t.files.lessCopies} disabled={copies <= 1} onClick={() => changeCopies(copies - 1)}>
@@ -153,19 +216,29 @@ export function FileRow({
               value={file.colorMode}
               onChange={(colorMode) => set({ colorMode })}
               options={[
-                { value: 'bw', label: t.shop.bw },
-                { value: 'color', label: t.shop.colour },
-              ]}
+                { value: 'bw' as const, label: t.shop.bw },
+                { value: 'color' as const, label: t.shop.colour },
+              ].filter((o) => layout !== 'passport' || passportColours.has(o.value))}
             />
-            <Segmented
-              label={t.files.sides}
-              value={file.sides}
-              onChange={(sides) => set({ sides })}
-              options={[
-                { value: 'single', label: t.shop.oneSide },
-                { value: 'double', label: t.shop.bothSides },
-              ]}
-            />
+            {papers.length > 1 && (layout === 'fit' || isIdCard) && (
+              <Segmented
+                label={t.files.paper}
+                value={file.paperSize}
+                onChange={(paperSize) => set({ paperSize })}
+                options={papers.map((p) => ({ value: p, label: t.files.paperNames[p]! }))}
+              />
+            )}
+            {layout === 'fit' && !isIdCard && (
+              <Segmented
+                label={t.files.sides}
+                value={file.sides}
+                onChange={(sides) => set({ sides })}
+                options={[
+                  { value: 'single', label: t.shop.oneSide },
+                  { value: 'double', label: t.shop.bothSides },
+                ]}
+              />
+            )}
           </div>
           {isPdf &&
             (rangeOpen ? (
@@ -205,7 +278,7 @@ export function FileRow({
               </div>
             ))}
           {optError && <ErrorNote>{optError}</ErrorNote>}
-        </div>
+        </fieldset>
       )}
 
       {(ready || rejected) && (

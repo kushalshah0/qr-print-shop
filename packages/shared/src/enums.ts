@@ -6,11 +6,18 @@ export type ColorMode = (typeof COLOR_MODES)[number];
 export const SIDES = ['single', 'double'] as const;
 export type Sides = (typeof SIDES)[number];
 
-// MVP prints A4 only; other sizes arrive in V1.
-export const PAPER_SIZES = ['A4'] as const;
+// A3 and Legal only when the shop sets prices for them.
+export const PAPER_SIZES = ['A4', 'A3', 'Legal'] as const;
 export type PaperSize = (typeof PAPER_SIZES)[number];
 
-// MVP uses `fit` only; the rest are reserved for V1 photo layouts.
+/** Paper sizes in millimetres, portrait. */
+export const PAPER_MM: Record<PaperSize, { w: number; h: number }> = {
+  A4: { w: 210, h: 297 },
+  A3: { w: 297, h: 420 },
+  Legal: { w: 215.9, h: 355.6 },
+};
+
+// fit: as uploaded. passport and n_up: photo layouts built by the worker (layouts.ts). id_card: front and back on one page.
 export const LAYOUTS = ['fit', 'id_card', 'passport', 'n_up'] as const;
 export type Layout = (typeof LAYOUTS)[number];
 

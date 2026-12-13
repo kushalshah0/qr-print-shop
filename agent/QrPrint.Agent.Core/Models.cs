@@ -46,7 +46,8 @@ public sealed record AgentJob
     public string Label => $"{PickupCode} {FileName}";
 }
 
-public sealed record PrinterInfo(string Name, bool IsDefault = false, bool SupportsDuplex = false, bool SupportsColor = false);
+/// <param name="PaperSizes">A4, A3, Legal as the driver lists them; null when the driver doesn't say (the server then allows any size).</param>
+public sealed record PrinterInfo(string Name, bool IsDefault = false, bool SupportsDuplex = false, bool SupportsColor = false, IReadOnlyList<string>? PaperSizes = null);
 
 /// <summary>Chosen on this PC. The dashboard's printer roles, when set, take precedence on the server.</summary>
 public sealed record AgentSettings

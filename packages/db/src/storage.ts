@@ -123,7 +123,17 @@ export class Storage {
 /** Storage key layout. Customer files live under orders/ so a lifecycle rule can expire them after 24 hours. */
 export const storageKeys = {
   upload: (orderId: string, fileId: string) => `orders/${orderId}/${fileId}/original`,
+  /** The back of an ID card copy (the front is `upload`). */
+  back: (orderId: string, fileId: string) => `orders/${orderId}/${fileId}/back`,
   print: (orderId: string, fileId: string, ext: string) => `orders/${orderId}/${fileId}/print.${ext}`,
   thumbnail: (orderId: string, fileId: string) => `orders/${orderId}/${fileId}/thumb.jpg`,
+  /** A photo layout (passport sheet, two-up) and its preview. `tag` is new per build, so two builds never overwrite each other. */
+  sheet: (orderId: string, fileId: string, tag: string) => `orders/${orderId}/${fileId}/sheet-${tag}.pdf`,
+  sheetPreview: (orderId: string, fileId: string, tag: string) => `orders/${orderId}/${fileId}/sheet-${tag}.jpg`,
   shopQr: (shopId: string, qrId: string, ext: string) => `shops/${shopId}/qr/${qrId}.${ext}`,
 };
+
+/** Every stored object of an order file: the upload(s), what prints, and the thumbnail. */
+export function fileKeys(f: { storageKey: string | null; backKey?: string | null; printKey: string | null; thumbnailKey: string | null }): string[] {
+  return [f.storageKey, f.backKey ?? null, f.printKey, f.thumbnailKey].filter((k): k is string => !!k);
+}

@@ -9,7 +9,7 @@ internal static class Winspool
     public const uint PRINTER_ENUM_LOCAL = 0x2, PRINTER_ENUM_CONNECTIONS = 0x4;
     public const uint PRINTER_ATTRIBUTE_WORK_OFFLINE = 0x400;
     public const uint JOB_CONTROL_DELETE = 5;
-    public const ushort DC_DUPLEX = 7, DC_COLORDEVICE = 32;
+    public const ushort DC_PAPERS = 2, DC_DUPLEX = 7, DC_COLORDEVICE = 32;
     private const int ERROR_INSUFFICIENT_BUFFER = 122;
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
@@ -89,6 +89,26 @@ internal static class Winspool
 
     /// <summary>1 = yes, 0 = no, -1 = the driver didn't say.</summary>
     public static int Capability(string printer, string? port, ushort capability) => DeviceCapabilities(printer, port, capability, IntPtr.Zero, IntPtr.Zero);
+
+    /// <summary>The DMPAPER_* ids the driver lists (DC_PAPERS), or null if it doesn't say.</summary>
+    public static ushort[]? Papers(string printer, string? port)
+    {
+        var count = DeviceCapabilities(printer, port, DC_PAPERS, IntPtr.Zero, IntPtr.Zero);
+        if (count <= 0) return null;
+        var buffer = Marshal.AllocHGlobal(count * sizeof(ushort));
+        try
+        {
+            var got = DeviceCapabilities(printer, port, DC_PAPERS, buffer, IntPtr.Zero);
+            if (got <= 0) return null;
+            var shorts = new short[Math.Min(got, count)];
+            Marshal.Copy(buffer, shorts, 0, shorts.Length);
+            return shorts.Select(v => (ushort)v).ToArray();
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(buffer);
+        }
+    }
 
     public static PRINTER_INFO_2 Printer(string name) => WithPrinter(name, h =>
     {

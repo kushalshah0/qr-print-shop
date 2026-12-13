@@ -2,6 +2,8 @@ import { z } from 'zod';
 import { MOBILE_PATTERN, normalizePhone, passwordError, PLANS, slugError } from './accounts';
 import { openHoursErrors } from './open-hours';
 import { COLOR_MODES, LAYOUTS, MAX_FILE_BYTES, PAPER_SIZES, SHOP_USER_ROLES, SIDES } from './enums';
+import { ID_DOCS, quadError } from './id-card';
+import { PRICED_LAYOUTS } from './layouts';
 
 export const createOrderSchema = z.object({
   shopSlug: z.string().min(1).max(64),
@@ -18,6 +20,27 @@ export const uploadUrlSchema = z.object({
 });
 export type UploadUrlInput = z.infer<typeof uploadUrlSchema>;
 
+const point = z.tuple([z.number().min(-0.01).max(1.01), z.number().min(-0.01).max(1.01)]);
+const quad = z.tuple([point, point, point, point]).superRefine((q, ctx) => {
+  const err = quadError(q);
+  if (err) ctx.addIssue({ code: z.ZodIssueCode.custom, message: err });
+});
+const idPhoto = z.object({
+  fileName: z.string().min(1).max(200),
+  contentType: z.enum(['image/jpeg', 'image/png', 'image/heic', 'image/heif']),
+  size: z.number().int().positive().max(MAX_FILE_BYTES, 'Photos can be up to 25 MB.'),
+  corners: quad,
+});
+/** An ID card copy: two photos (front, back) and where the document is in each. */
+export const idCardSchema = z.object({
+  doc: z.enum(ID_DOCS),
+  front: idPhoto,
+  back: idPhoto,
+  paperSize: z.enum(PAPER_SIZES).default('A4'),
+  colorMode: z.enum(COLOR_MODES).default('bw'),
+});
+export type IdCardInput = z.infer<typeof idCardSchema>;
+
 export const registerFileSchema = z.object({
   fileId: z.string().uuid(),
 });
@@ -31,6 +54,8 @@ export const updateFileOptionsSchema = z
     pageRange: z.string().max(100).nullable(),
     paperSize: z.enum(PAPER_SIZES),
     layout: z.enum(LAYOUTS),
+    /** Photos on the page for passport (4, 8, 12, 25) and two-up/four-up (2, 4) layouts. */
+    perPage: z.number().int().min(1).max(50).nullable(),
   })
   .partial();
 export type UpdateFileOptionsInput = z.infer<typeof updateFileOptionsSchema>;
@@ -95,7 +120,15 @@ export type AgentStatusInput = z.infer<typeof agentStatusSchema>;
 export const agentHeartbeatSchema = z.object({
   version: z.string().max(40).optional(),
   printers: z
-    .array(z.object({ name: z.string().max(200), isDefault: z.boolean().optional(), supportsDuplex: z.boolean().optional(), supportsColor: z.boolean().optional() }))
+    .array(
+      z.object({
+        name: z.string().max(200),
+        isDefault: z.boolean().optional(),
+        supportsDuplex: z.boolean().optional(),
+        supportsColor: z.boolean().optional(),
+        paperSizes: z.array(z.string().max(20)).max(50).optional(),
+      }),
+    )
     .max(50)
     .default([]),
   settings: z
@@ -130,6 +163,33 @@ export const shopPricesSchema = z.object({
     )
     .length(4, 'Set all four prices: B/W and colour, one side and both sides.')
     .refine((rules) => new Set(rules.map((r) => `${r.colorMode}:${r.sides}`)).size === 4, 'Each price can appear only once.'),
+  /**
+   * Prices per sheet for passport photo sheets and ID card copies, B/W and colour. Null turns
+   * that option off for customers. Left out: unchanged.
+   */
+  layoutPrices: z
+    .array(
+      z.object({
+        layout: z.enum(PRICED_LAYOUTS),
+        colorMode: z.enum(['bw', 'color']),
+        pricePerPagePaisa: rupeesPaisa(500_000, 'A sheet price').refine((v) => v > 0, 'A sheet price must be more than Rs 0.').nullable(),
+      }),
+    )
+    .max(4)
+    .refine((rules) => new Set(rules.map((r) => `${r.layout}:${r.colorMode}`)).size === rules.length, 'Each price can appear only once.')
+    .optional(),
+  /** Page prices for A3 and Legal; null turns that one off. Left out: unchanged. */
+  sizeRules: z
+    .array(
+      z.object({
+        paperSize: z.enum(['A3', 'Legal']),
+        colorMode: z.enum(['bw', 'color']),
+        sides: z.enum(['single', 'double']),
+        pricePerPagePaisa: rupeesPaisa(100_000, 'A page price').refine((v) => v > 0, 'A page price must be more than Rs 0.').nullable(),
+      }),
+    )
+    .max(8)
+    .optional(),
 });
 export type ShopPricesInput = z.infer<typeof shopPricesSchema>;
 

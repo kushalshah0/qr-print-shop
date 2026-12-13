@@ -8,3 +8,6 @@ export * from './agent';
 export * from './open-hours';
 export * from './error-reporting';
 export * from './accounts';
+export * from './layouts';
+export * from './id-card';
+export * from './card-detect';

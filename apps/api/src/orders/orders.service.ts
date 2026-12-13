@@ -1,12 +1,21 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { notifyOrderChanged, OrderFile, recalculateOrder, storageKeys } from '@qrprint/db';
+import { fileKeys, notifyOrderChanged, OrderFile, Prisma, recalculateOrder, storageKeys } from '@qrprint/db';
 import {
+  type CardInfo,
   CheckoutInput,
+  IdCardInput,
+  type ColorMode,
+  type Layout,
+  type PaperSize,
+  type Sides,
   CreateOrderInput,
   formatRupees,
   PAYMENT_CLAIM_TTL_MS,
   DRAFT_TTL_MS,
+  defaultPerPage,
   findRule,
+  isBuiltLayout,
+  perPageError,
   generatePickupCode,
   MAX_FILES_PER_ORDER,
   parsePageRange,
@@ -100,6 +109,49 @@ export class OrdersService {
     return { fileId, uploadUrl, method: 'PUT' as const, headers: { 'Content-Type': input.contentType } };
   }
 
+  /** ID card copy, step 1: one file row with both photos' keys and corners, and a signed PUT URL for each photo. */
+  async createIdCard(orderId: string, input: IdCardInput) {
+    const order = await this.draftOrder(orderId);
+    const count = await this.db.orderFile.count({ where: { orderId, status: { not: 'rejected' } } });
+    if (count >= MAX_FILES_PER_ORDER) throw new BadRequestException(`An order can have up to ${MAX_FILES_PER_ORDER} files.`);
+    // Two photos count as two uploads against the shop's hourly limit.
+    this.limits.upload(order.shopId);
+    this.limits.upload(order.shopId);
+
+    const rules = await this.db.priceRule.findMany({ where: { shopId: order.shopId } });
+    findRule(rules, { colorMode: input.colorMode, sides: 'single', paperSize: input.paperSize, layout: 'id_card' }); // throws if not offered
+
+    const fileId = randomUUID();
+    const frontKey = storageKeys.upload(order.id, fileId);
+    const backKey = storageKeys.back(order.id, fileId);
+    const cardInfo: CardInfo = { doc: input.doc, front: input.front.corners, back: input.back.corners };
+    await this.db.orderFile.create({
+      data: {
+        id: fileId,
+        orderId: order.id,
+        originalName: input.doc === 'card' ? 'ID card copy' : 'Certificate copy',
+        storageKey: frontKey,
+        backKey,
+        cardInfo: cardInfo as unknown as Prisma.InputJsonValue,
+        layout: 'id_card',
+        paperSize: input.paperSize,
+        colorMode: input.colorMode,
+        declaredType: input.front.contentType,
+        sizeBytes: input.front.size + input.back.size,
+        status: 'uploading',
+      },
+    });
+    const [front, back] = await Promise.all([
+      this.storage.uploadUrl(frontKey, input.front.contentType),
+      this.storage.uploadUrl(backKey, input.back.contentType),
+    ]);
+    return {
+      fileId,
+      front: { uploadUrl: front, method: 'PUT' as const, headers: { 'Content-Type': input.front.contentType } },
+      back: { uploadUrl: back, method: 'PUT' as const, headers: { 'Content-Type': input.back.contentType } },
+    };
+  }
+
   /** Step 2: the browser finished the PUT; check it landed and start processing. */
   async registerFile(orderId: string, input: RegisterFileInput) {
     await this.draftOrder(orderId);
@@ -108,31 +160,54 @@ export class OrdersService {
     if (file.status !== 'uploading') return this.view(orderId);
 
     const head = file.storageKey ? await this.storage.head(file.storageKey) : null;
-    if (!head) throw new BadRequestException('The upload did not finish. Try uploading the file again.');
+    const back = file.backKey ? await this.storage.head(file.backKey) : null;
+    if (!head || (file.backKey && !back)) throw new BadRequestException('The upload did not finish. Try uploading the file again.');
 
-    await this.db.orderFile.update({ where: { id: file.id }, data: { status: 'processing', sizeBytes: head.size } });
+    await this.db.orderFile.update({ where: { id: file.id }, data: { status: 'processing', sizeBytes: head.size + (back?.size ?? 0) } });
     await this.queue.processFile({ fileId: file.id });
     return this.view(orderId);
   }
 
-  /** Copies, colour, sides, page range. Validated here so the customer gets the error straight away. */
+  /**
+   * Copies, colour, sides, page range, and a photo's layout. Validated here so the customer gets
+   * the error straight away. A new layout sends the photo back to the worker to build its page.
+   */
   async updateFile(orderId: string, fileId: string, input: UpdateFileOptionsInput) {
     const order = await this.draftOrder(orderId);
     const file = await this.db.orderFile.findFirst({ where: { id: fileId, orderId } });
     if (!file) throw new NotFoundException('This file was not found.');
     if (file.status === 'rejected') throw new ConflictException('This file could not be used. Remove it and upload another.');
 
+    if (file.layout === 'id_card') {
+      if (input.layout !== undefined && input.layout !== 'id_card') throw new BadRequestException('An ID card copy keeps its layout. Remove it to print the photos another way.');
+      if (input.sides === 'double') throw new BadRequestException('An ID card copy prints front and back on one side of the page.');
+      if (input.pageRange) throw new BadRequestException('An ID card copy is a single page, so it has no page range.');
+      if (input.perPage != null) throw new BadRequestException('An ID card copy has one front and one back on the page.');
+    } else if (input.layout === 'id_card') {
+      throw new BadRequestException('Use "ID card copy" to add the front and back of a card.');
+    }
+    const layout = input.layout ?? file.layout;
+    const layoutChanged = layout !== file.layout;
     const next = {
       copies: input.copies ?? file.copies,
       colorMode: input.colorMode ?? file.colorMode,
-      sides: input.sides ?? file.sides,
+      // Layouts print on one side.
+      sides: isBuiltLayout(layout) ? ('single' as const) : (input.sides ?? file.sides),
       paperSize: input.paperSize ?? file.paperSize,
-      layout: input.layout ?? file.layout,
+      layout,
+      perPage: input.perPage !== undefined ? input.perPage : layoutChanged ? defaultPerPage(layout) : file.perPage,
       pageRange: input.pageRange === undefined ? file.pageRange : input.pageRange?.trim() || null,
     };
-    if (next.layout !== 'fit' || next.paperSize !== 'A4') {
-      throw new BadRequestException('Only A4, fitted to the page, is available for now.');
+    if (next.paperSize !== 'A4' && (next.layout === 'passport' || next.layout === 'n_up')) {
+      throw new BadRequestException('Photo layouts print on A4. Choose A4, or print the photo on its own page.');
     }
+    if (isBuiltLayout(next.layout) && next.layout !== 'id_card') {
+      // `kind` is set once the photo is first checked; a later change while its page is being rebuilt is fine.
+      if (file.kind !== 'photo') throw new BadRequestException(file.kind ? 'Layouts are for photos.' : 'Wait until the photo is checked, then choose a layout.');
+      if (input.sides === 'double') throw new BadRequestException('Photo layouts print on one side.');
+    }
+    const perPageMessage = perPageError(next.layout, next.perPage);
+    if (perPageMessage) throw new BadRequestException(perPageMessage);
     if (file.kind === 'photo' && next.pageRange) {
       throw new BadRequestException('A photo is a single page, so it has no page range.');
     }
@@ -140,14 +215,21 @@ export class OrdersService {
     findRule(rules, next); // throws PricingError if the shop has no price for this combination
     if (file.pageCount != null) parsePageRange(next.pageRange, file.pageCount); // throws PageRangeError
 
+    // A new layout rebuilds a photo's page; a new paper size rebuilds an ID card copy's page.
+    const rebuild =
+      next.layout === 'id_card' ? next.paperSize !== file.paperSize : next.layout !== file.layout || next.perPage !== file.perPage;
     // Write only what this request changed: concurrent taps on different options must not
     // overwrite each other with stale values.
-    const changes = Object.fromEntries(Object.entries(next).filter(([k]) => (input as Record<string, unknown>)[k] !== undefined));
+    const changed = new Set(Object.keys(input).filter((k) => (input as Record<string, unknown>)[k] !== undefined));
+    if (rebuild && next.layout !== 'id_card') ['layout', 'perPage', 'sides'].forEach((k) => changed.add(k));
+    const changes: Record<string, unknown> = Object.fromEntries(Object.entries(next).filter(([k]) => changed.has(k)));
+    if (rebuild) changes.status = 'processing';
     await this.db.$transaction(async (tx) => {
       await tx.orderFile.update({ where: { id: file.id }, data: changes });
       await recalculateOrder(tx, orderId);
       await notifyOrderChanged(tx, orderId);
     });
+    if (rebuild) await this.queue.processFile({ fileId: file.id });
     return this.view(orderId);
   }
 
@@ -160,7 +242,7 @@ export class OrdersService {
       await recalculateOrder(tx, orderId);
       await notifyOrderChanged(tx, orderId);
     });
-    await this.storage.deleteMany([file.storageKey, file.printKey, file.thumbnailKey].filter((k): k is string => !!k));
+    await this.storage.deleteMany(fileKeys(file));
     return this.view(orderId);
   }
 
@@ -275,13 +357,28 @@ export class OrdersService {
     // Payment options, for the "How do you want to pay?" screen.
     let payAtPickup: { limitPaisa: number } | null = null;
     let qrLabels: string[] = [];
+    // Photo layouts the shop prices per sheet (passport), for the options screen.
+    let layoutPrices: { layout: Layout; colorMode: ColorMode; pricePerPagePaisa: number }[] = [];
+    // Page prices by paper size, for the paper choice and the ID card copy screen.
+    let pagePrices: { paperSize: PaperSize; colorMode: ColorMode; sides: Sides; pricePerPagePaisa: number }[] = [];
     if (order.status === 'draft') {
       const shop = await this.db.shop.findUniqueOrThrow({
         where: { id: order.shopId },
-        select: { allowPayAtPickup: true, payAtPickupLimitPaisa: true, qrCodes: { where: { enabled: true }, select: { label: true } } },
+        select: {
+          allowPayAtPickup: true,
+          payAtPickupLimitPaisa: true,
+          qrCodes: { where: { enabled: true }, select: { label: true } },
+          priceRules: { select: { layout: true, colorMode: true, sides: true, paperSize: true, pricePerPagePaisa: true } },
+        },
       });
       payAtPickup = shop.allowPayAtPickup ? { limitPaisa: shop.payAtPickupLimitPaisa } : null;
       qrLabels = shop.qrCodes.map((q) => q.label);
+      layoutPrices = shop.priceRules
+        .filter((r) => r.layout !== 'fit' && r.paperSize === 'A4')
+        .map(({ layout, colorMode, pricePerPagePaisa }) => ({ layout, colorMode, pricePerPagePaisa }));
+      pagePrices = shop.priceRules
+        .filter((r) => r.layout === 'fit')
+        .map(({ paperSize, colorMode, sides, pricePerPagePaisa }) => ({ paperSize, colorMode, sides, pricePerPagePaisa }));
     }
 
     return {
@@ -298,6 +395,8 @@ export class OrdersService {
       qrCodes,
       payAtPickup,
       qrLabels,
+      layoutPrices,
+      pagePrices,
       createdAt: order.createdAt,
       expiresAt: order.expiresAt,
       files,
@@ -317,6 +416,8 @@ export class OrdersService {
       sides: f.sides,
       paperSize: f.paperSize,
       layout: f.layout,
+      perPage: f.perPage,
+      doc: (f.cardInfo as unknown as CardInfo | null)?.doc ?? null,
       pageRange: f.pageRange,
       billablePages: f.billablePages,
       pricePaisa: f.pricePaisa,

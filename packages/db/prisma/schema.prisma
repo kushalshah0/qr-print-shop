@@ -36,6 +36,8 @@ enum Sides {
 
 enum PaperSize {
   A4
+  A3
+  Legal
 }
 
 enum Layout {
@@ -228,13 +230,18 @@ model OrderFile {
   id             String     @id @default(uuid(7)) @db.Uuid
   orderId        String     @map("order_id") @db.Uuid
   originalName   String     @map("original_name")
-  storageKey     String?    @map("storage_key") // the upload; deleted after printing
+  storageKey     String?    @map("storage_key") // the upload; deleted after printing (an ID card's front)
+  backKey        String?    @map("back_key") // an ID card copy's back photo
+  // ID card copy: { doc: "card" | "paper", front: [[x,y] x4], back: [[x,y] x4] }, corners 0..1 from top left, clockwise.
+  cardInfo       Json?      @map("card_info")
   printKey       String?    @map("print_key") // what the agent prints (HEIC converted to JPG)
   thumbnailKey   String?    @map("thumbnail_key")
   declaredType   String     @map("declared_type")
   sizeBytes      Int        @map("size_bytes")
   kind           FileKind?
   layout         Layout     @default(fit)
+  // Photos on the page for passport sheets (4, 8, 12, 25) and two-up/four-up (2, 4); null for fit.
+  perPage        Int?       @map("per_page")
   pageCount      Int?       @map("page_count")
   copies         Int        @default(1)
   colorMode      ColorMode  @default(bw) @map("color_mode")

@@ -156,6 +156,9 @@ To regenerate the icons after changing the drawing: `python3 agent/tools/make-ic
 - [x] Production stack, backups, CI/CD
 - [x] Windows print agent: pairing, printing, offline queue, tray app, pilot installer
 - [x] Microsoft Store (MSIX) package, tested install in CI
-- [ ] Pilot on real shop PCs, then the Store submission
+- [x] Photo layouts: passport-photo sheet, two or four on a page
+- [x] ID card copy: front and back straightened onto one page, corners found on the phone
+- [x] A3 and Legal paper, priced by the shop; ID card copy with a live preview of the printed page
+- [ ] Pilot on real shop PCs (Store submission sent, in certification)
 - [ ] Nepali translation
 - [ ] Payment gateway integrations (Khalti, eSewa, Fonepay)

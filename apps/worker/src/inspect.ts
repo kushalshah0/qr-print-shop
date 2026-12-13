@@ -17,6 +17,7 @@ export const MESSAGES = {
   unsupported: 'This file type is not supported yet. Upload a PDF, JPG, PNG or iPhone photo.',
   tooLarge: 'This file is over 25 MB. Upload a smaller file.',
   missing: 'The upload did not finish. Try uploading the file again.',
+  notAPhoto: 'Both sides must be photos (JPG, PNG or iPhone photos). Take the photos again.',
 } as const;
 
 export class RejectFileError extends Error {}

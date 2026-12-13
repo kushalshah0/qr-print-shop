@@ -13,7 +13,13 @@ public sealed class WindowsPrinters
 
     // Asking a driver about duplex and colour can take a while for network printers; the
     // heartbeat lists printers every 30 s, so answers are kept for 10 minutes.
-    private readonly Dictionary<string, (bool Duplex, bool Color, DateTime At)> _capabilities = new();
+    private readonly Dictionary<string, (bool Duplex, bool Color, IReadOnlyList<string>? Papers, DateTime At)> _capabilities = new();
+
+    /// <summary>The paper sizes the server knows, by their Windows DMPAPER_* id.</summary>
+    private static readonly Dictionary<ushort, string> PaperNames = new() { [9] = "A4", [8] = "A3", [5] = "Legal" };
+
+    internal static IReadOnlyList<string>? PaperSizes(ushort[]? ids) =>
+        ids is null ? null : ids.Where(PaperNames.ContainsKey).Select(id => PaperNames[id]).Distinct().ToList();
 
     public IReadOnlyList<PrinterInfo> List()
     {
@@ -23,22 +29,23 @@ public sealed class WindowsPrinters
         {
             var name = p.pPrinterName;
             if (string.IsNullOrEmpty(name) || Hidden.Any(h => name.Contains(h, StringComparison.OrdinalIgnoreCase) || (p.pDriverName ?? "").Contains(h, StringComparison.OrdinalIgnoreCase))) continue;
-            var (duplex, color) = Capabilities(name, p.pPortName);
-            list.Add(new PrinterInfo(name, IsDefault: name == defaultName, SupportsDuplex: duplex, SupportsColor: color));
+            var (duplex, color, papers) = Capabilities(name, p.pPortName);
+            list.Add(new PrinterInfo(name, IsDefault: name == defaultName, SupportsDuplex: duplex, SupportsColor: color, PaperSizes: papers));
         }
         return list.OrderByDescending(p => p.IsDefault).ThenBy(p => p.Name, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
-    private (bool Duplex, bool Color) Capabilities(string name, string? port)
+    private (bool Duplex, bool Color, IReadOnlyList<string>? Papers) Capabilities(string name, string? port)
     {
         lock (_capabilities)
         {
-            if (_capabilities.TryGetValue(name, out var c) && DateTime.UtcNow - c.At < CapabilitiesFor) return (c.Duplex, c.Color);
+            if (_capabilities.TryGetValue(name, out var c) && DateTime.UtcNow - c.At < CapabilitiesFor) return (c.Duplex, c.Color, c.Papers);
         }
         var duplex = Winspool.Capability(name, port, Winspool.DC_DUPLEX) == 1;
         var color = Winspool.Capability(name, port, Winspool.DC_COLORDEVICE) == 1;
-        lock (_capabilities) _capabilities[name] = (duplex, color, DateTime.UtcNow);
-        return (duplex, color);
+        var papers = PaperSizes(Winspool.Papers(name, port));
+        lock (_capabilities) _capabilities[name] = (duplex, color, papers, DateTime.UtcNow);
+        return (duplex, color, papers);
     }
 }
 

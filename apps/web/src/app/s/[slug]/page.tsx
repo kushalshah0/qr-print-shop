@@ -34,7 +34,27 @@ export default async function ShopPage({ params }: { params: Promise<{ slug: str
     );
   }
 
-  const rate = (c: 'bw' | 'color', s: 'single' | 'double') => shop.prices.find((p) => p.colorMode === c && p.sides === s)?.pricePerPagePaisa;
+  const rate = (c: 'bw' | 'color', s: 'single' | 'double') =>
+    shop.prices.find((p) => p.layout === 'fit' && p.paperSize === 'A4' && p.colorMode === c && p.sides === s)?.pricePerPagePaisa;
+  // A3 and Legal, one line each: "Rs 20 B/W, Rs 60 colour (one side)".
+  const sizes = (['A3', 'Legal'] as const)
+    .map((size) => ({
+      size,
+      parts: (['bw', 'color'] as const).flatMap((c) =>
+        (['single', 'double'] as const).flatMap((sd) => {
+          const p = shop.prices.find((r) => r.layout === 'fit' && r.paperSize === size && r.colorMode === c && r.sides === sd)?.pricePerPagePaisa;
+          return p == null ? [] : [`${formatRupees(p)} ${c === 'bw' ? t.shop.bw : t.shop.colour.toLowerCase()} ${sd === 'single' ? t.shop.oneSide.toLowerCase() : t.shop.bothSides.toLowerCase()}`];
+        }),
+      ),
+    }))
+    .filter((x) => x.parts.length > 0);
+  const passport = (['bw', 'color'] as const)
+    .map((c) => ({ c, p: shop.prices.find((p) => p.layout === 'passport' && p.colorMode === c)?.pricePerPagePaisa }))
+    .filter((x): x is { c: 'bw' | 'color'; p: number } => x.p != null);
+  // An ID card copy costs one single-sided page unless the shop set its own price.
+  const idCard = (['bw', 'color'] as const)
+    .map((c) => ({ c, p: shop.prices.find((p) => p.layout === 'id_card' && p.colorMode === c)?.pricePerPagePaisa ?? rate(c, 'single') }))
+    .filter((x): x is { c: 'bw' | 'color'; p: number } => x.p != null);
 
   return (
     <main className="mx-auto max-w-xl px-4 pt-8">
@@ -78,6 +98,25 @@ export default async function ShopPage({ params }: { params: Promise<{ slug: str
             ))}
           </tbody>
         </table>
+        {sizes.map((x) => (
+          <p key={x.size} className="border-t border-hairline px-4 py-3 text-small">
+            <span className="font-semibold">{t.shop.sizePrices(x.size)}:</span> <span className="text-graphite">{x.parts.join(', ')}</span>
+          </p>
+        ))}
+        {passport.length > 0 && (
+          <p className="border-t border-hairline px-4 py-3 text-small">
+            <span className="font-semibold">{t.shop.passportPrices}:</span>{' '}
+            <span className="text-graphite">
+              {t.shop.passportPerSheet(passport.map((x) => `${formatRupees(x.p)} ${x.c === 'bw' ? t.shop.bw : t.shop.colour.toLowerCase()}`).join(', '))}
+            </span>
+          </p>
+        )}
+        {idCard.length > 0 && (
+          <p className="border-t border-hairline px-4 py-3 text-small">
+            <span className="font-semibold">{t.shop.idCardPrices}:</span>{' '}
+            <span className="text-graphite">{t.shop.idCardPerSheet(idCard.map((x) => `${formatRupees(x.p)} ${x.c === 'bw' ? t.shop.bw : t.shop.colour.toLowerCase()}`).join(', '))}</span>
+          </p>
+        )}
         <p className="border-t border-hairline px-4 py-3 text-small text-graphite">{t.shop.minOrder(shop.minOrderPaisa)}</p>
       </section>
 

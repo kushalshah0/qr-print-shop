@@ -1,4 +1,5 @@
 import type { ColorMode, Layout, PaperSize, Sides } from './enums';
+import { pricingLayout } from './layouts';
 import { countPagesInRange } from './page-range';
 
 /** All money is integer paisa (1 rupee = 100 paisa). Never floats. */
@@ -38,11 +39,12 @@ function assertPaisa(value: number, label: string): void {
 
 export function findRule(rules: PriceRule[], input: Pick<FilePriceInput, 'colorMode' | 'sides' | 'paperSize' | 'layout'>): PriceRule {
   const paperSize = input.paperSize ?? 'A4';
-  const layout = input.layout ?? 'fit';
-  const rule = rules.find(
-    (r) => r.colorMode === input.colorMode && r.sides === input.sides && r.paperSize === paperSize && r.layout === layout,
-  );
+  const layout = pricingLayout(input.layout ?? 'fit');
+  const match = (l: Layout) => rules.find((r) => r.colorMode === input.colorMode && r.sides === input.sides && r.paperSize === paperSize && r.layout === l);
+  // An ID card copy costs one page unless the shop sets its own price for it.
+  const rule = match(layout) ?? (layout === 'id_card' ? match('fit') : undefined);
   if (!rule) {
+    if (layout === 'passport') throw new PricingError(`This shop does not print ${input.colorMode === 'bw' ? 'B/W' : 'colour'} passport photo sheets.`);
     throw new PricingError(`This shop has no price for ${input.colorMode === 'bw' ? 'B/W' : 'colour'}, ${input.sides}-sided ${paperSize}.`);
   }
   return rule;

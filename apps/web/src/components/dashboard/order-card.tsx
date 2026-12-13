@@ -157,7 +157,12 @@ export function OrderCard({
               <div className="flex justify-between gap-3">
                 <span className="min-w-0 truncate">{f.name}</span>
                 <span className="flex-none text-graphite">
-                  {t.dashboard.fileLine(f.pages, f.copies, f.colorMode === 'color' ? t.shop.colour : t.shop.bw, f.sides === 'double' ? t.shop.bothSides : t.shop.oneSide)}
+                  {f.layout === 'id_card'
+                    ? t.dashboard.idCardFileLine(f.doc, f.copies, f.colorMode === 'color' ? t.shop.colour : t.shop.bw)
+                    : f.layout === 'passport' || f.layout === 'n_up'
+                    ? t.dashboard.layoutFileLine(f.layout, f.perPage ?? 0, f.copies, f.colorMode === 'color' ? t.shop.colour : t.shop.bw)
+                    : t.dashboard.fileLine(f.pages, f.copies, f.colorMode === 'color' ? t.shop.colour : t.shop.bw, f.sides === 'double' ? t.shop.bothSides : t.shop.oneSide)}
+                  {f.paperSize !== 'A4' && <strong className="text-toner">{t.dashboard.paperNote(f.paperSize)}</strong>}
                 </span>
               </div>
               {o.column === 'printing' && (
