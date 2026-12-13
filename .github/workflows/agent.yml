@@ -64,3 +64,28 @@ jobs:
 
       - name: Windows printing tests
         run: dotnet test agent/QrPrint.Agent.Windows.Tests -nologo --logger "console;verbosity=normal"
+
+      # The tray app with SumatraPDF beside it, self-contained (no .NET install needed on the shop PC).
+      - name: Publish the tray app
+        shell: pwsh
+        run: |
+          dotnet publish agent/QrPrint.Agent.App -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o "$env:RUNNER_TEMP\app" -nologo
+          Copy-Item $env:SUMATRA_PATH "$env:RUNNER_TEMP\app\"
+          Get-ChildItem "$env:RUNNER_TEMP\app" | Format-Table Name, Length -AutoSize
+
+      # Unpaired, it should sit on the pairing window, not crash.
+      - name: Start the tray app
+        shell: pwsh
+        run: |
+          $p = Start-Process "$env:RUNNER_TEMP\app\QrPrintAgent.exe" -PassThru
+          Start-Sleep -Seconds 10
+          if ($p.HasExited) { throw "QrPrintAgent.exe exited with code $($p.ExitCode)" }
+          $p.Refresh()
+          "Running; main window: '$($p.MainWindowTitle)'"
+          Stop-Process -Id $p.Id -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qrprint-agent-win-x64-${{ github.sha }}
+          path: ${{ runner.temp }}/app
+          retention-days: 14
