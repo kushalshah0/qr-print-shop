@@ -146,6 +146,34 @@ jobs:
           $p = Get-Process QrPrintAgent -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$($pkg.InstallLocation)*" }
           if (-not $p) { throw 'the packaged app is not running' }
           "Running from $($p.Path); window: '$($p.MainWindowTitle)'"
+
+          # Store listing screenshots: the whole screen and the app's window, as it really runs.
+          Add-Type -AssemblyName System.Drawing
+          Add-Type -Namespace Win32 -Name User -MemberDefinition @'
+            [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+            [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+            [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+            [DllImport("user32.dll")] public static extern int GetSystemMetrics(int i);
+            public struct RECT { public int Left, Top, Right, Bottom; }
+          '@
+          [Win32.User]::SetProcessDPIAware() | Out-Null
+          [Win32.User]::SetForegroundWindow($p.MainWindowHandle) | Out-Null
+          Start-Sleep -Seconds 2
+          $shots = New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\screenshots"
+          function Save-Shot([int] $x, [int] $y, [int] $w, [int] $h, [string] $file) {
+            $bmp = [Drawing.Bitmap]::new($w, $h)
+            $g = [Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($x, $y, 0, 0, $bmp.Size)
+            $bmp.Save((Join-Path $shots $file), [Drawing.Imaging.ImageFormat]::Png)
+            $g.Dispose(); $bmp.Dispose()
+          }
+          Save-Shot 0 0 ([Win32.User]::GetSystemMetrics(0)) ([Win32.User]::GetSystemMetrics(1)) 'screen.png'
+          $r = [Win32.User+RECT]::new()
+          if ([Win32.User]::GetWindowRect($p.MainWindowHandle, [ref] $r)) {
+            Save-Shot $r.Left $r.Top ($r.Right - $r.Left) ($r.Bottom - $r.Top) 'window.png'
+          }
+          Get-ChildItem $shots | ForEach-Object { $i = [Drawing.Image]::FromFile($_.FullName); "$($_.Name): $($i.Width)x$($i.Height)"; $i.Dispose() }
+
           $p | Stop-Process -Force
           Start-Sleep -Seconds 2
           Remove-AppxPackage $pkg.PackageFullName
@@ -158,6 +186,14 @@ jobs:
             ${{ runner.temp }}/pkg/*.zip
             ${{ runner.temp }}/pkg/*.sha256
             ${{ runner.temp }}/pkg/*.msix
+          retention-days: 14
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: store-screenshots
+          path: ${{ runner.temp }}/screenshots/*.png
+          if-no-files-found: ignore
           retention-days: 14
 
   # agent-vX.Y.Z tags: a GitHub Release with the zip that passed every check above.
