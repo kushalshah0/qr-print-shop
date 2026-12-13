@@ -17,8 +17,19 @@ if ($running) {
   $running | Wait-Process -Timeout 10 -ErrorAction SilentlyContinue
 }
 
+# Windows can keep a just-closed exe locked for a moment: try again for a few seconds, then say so.
+function Retry([scriptblock] $action, [string] $what) {
+  for ($i = 1; ; $i++) {
+    try { & $action; return }
+    catch {
+      if ($i -ge 20) { throw "Could not $what ($($_.Exception.Message)). Close QR Print Agent (right-click its icon next to the clock, Quit) and try again." }
+      Start-Sleep -Milliseconds 500
+    }
+  }
+}
+
 if ($Uninstall) {
-  Remove-Item $dest -Recurse -Force -ErrorAction SilentlyContinue
+  if (Test-Path $dest) { Retry { Remove-Item $dest -Recurse -Force -ErrorAction Stop } 'remove the app folder' }
   Remove-Item $shortcut -Force -ErrorAction SilentlyContinue
   Remove-ItemProperty $runKey -Name 'QR Print Agent' -ErrorAction SilentlyContinue
   Write-Host 'QR Print Agent removed. Remove this PC on the dashboard (Shop PCs) too.'
@@ -26,7 +37,7 @@ if ($Uninstall) {
 }
 
 New-Item -ItemType Directory -Force $dest | Out-Null
-Get-ChildItem $PSScriptRoot | Where-Object { $_.Name -notlike 'install.*' } | Copy-Item -Destination $dest -Recurse -Force
+Retry { Get-ChildItem $PSScriptRoot | Where-Object { $_.Name -notlike 'install.*' } | Copy-Item -Destination $dest -Recurse -Force -ErrorAction Stop } 'copy the new files'
 # Files unzipped from a download carry the "came from the internet" mark, which makes Windows warn on every start.
 Get-ChildItem $dest -Recurse -File | Unblock-File
 
