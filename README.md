@@ -138,7 +138,15 @@ docker exec qrprint-prod-api-1 node packages/db/dist/admin.js create-admin you@e
 
 ## Print agent releases
 
-Push a tag `agent-vX.Y.Z` to build, test and publish a GitHub Release with `qrprint-agent-X.Y.Z-win-x64.zip`. Shops unzip it and double-click `install.cmd` (per user, no admin rights); updating the same way keeps the pairing. Every push that changes `agent/` also uploads a CI build as a workflow artifact. Pilot builds are unsigned, so Windows shows a SmartScreen prompt; the Microsoft Store (MSIX) version comes later.
+Push a tag `agent-vX.Y.Z` to build, test and publish a GitHub Release with `qrprint-agent-X.Y.Z-win-x64.zip`. Shops unzip it and double-click `install.cmd` (per user, no admin rights); updating the same way keeps the pairing. Every push that changes `agent/` also uploads a CI build as a workflow artifact. Pilot builds are unsigned, so Windows shows a SmartScreen prompt; the Microsoft Store version avoids that.
+
+The same build also makes `qrprint-agent-X.Y.Z-win-x64.msix`, the Microsoft Store upload (`agent/tools/package-msix.ps1`, manifest in `agent/msix/`). CI signs a copy with a throwaway certificate, installs it, starts it and removes it; the Store signs the real one. In the Store build, "Start with Windows" is a startup task that shops can also switch off under Settings, Apps, Startup. To publish it:
+
+1. Register a developer account in [Partner Center](https://partner.microsoft.com/dashboard) (free for individuals) and reserve the app name "QR Print Agent".
+2. Copy the three values from the app's Product identity page into the repository variables `STORE_IDENTITY_NAME` (Package/Identity/Name), `STORE_PUBLISHER` (Package/Identity/Publisher) and `STORE_PUBLISHER_DISPLAY_NAME`.
+3. Push a new `agent-vX.Y.Z` tag and upload the `.msix` from its release to a Store submission. Use `https://print.kushal.eu.cc/privacy` as the privacy policy, and explain `runFullTrust`: a desktop app that prints through the Windows print spooler. Microsoft reviews it in a few days; later versions update on the shops' PCs by themselves.
+
+To regenerate the icons after changing the drawing: `python3 agent/tools/make-icons.py`.
 
 ## Status
 
@@ -147,6 +155,7 @@ Push a tag `agent-vX.Y.Z` to build, test and publish a GitHub Release with `qrpr
 - [x] Sign-up with approval, admin dashboard, staff logins
 - [x] Production stack, backups, CI/CD
 - [x] Windows print agent: pairing, printing, offline queue, tray app, pilot installer
-- [ ] Pilot on real shop PCs, then Microsoft Store (MSIX)
+- [x] Microsoft Store (MSIX) package, tested install in CI
+- [ ] Pilot on real shop PCs, then the Store submission
 - [ ] Nepali translation
 - [ ] Payment gateway integrations (Khalti, eSewa, Fonepay)

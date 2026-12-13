@@ -30,7 +30,12 @@ internal sealed class SettingsWindow : Form
         Fill(_bw, names, settings.BwPrinter);
         Fill(_colour, names, settings.ColorPrinter);
         _autoPrint.Checked = settings.AutoPrint;
-        _startup.Checked = Startup.Enabled;
+        _startup.Enabled = false; // until Windows answers
+        Load += async (_, _) =>
+        {
+            _startup.Checked = await Startup.EnabledAsync();
+            _startup.Enabled = true;
+        };
 
         var save = new Button { Text = Strings.Save };
         var cancel = new Button { Text = Strings.Cancel, DialogResult = DialogResult.Cancel };
@@ -44,7 +49,8 @@ internal sealed class SettingsWindow : Form
 
         save.Click += async (_, _) =>
         {
-            Startup.Enabled = _startup.Checked;
+            if (_startup.Enabled && !await Startup.SetAsync(_startup.Checked))
+                MessageBox.Show(this, Strings.SettingsStartupBlocked, Strings.AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
             await _host.UpdateSettingsAsync(settings with
             {
                 BwPrinter = Chosen(_bw),

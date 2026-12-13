@@ -34,7 +34,7 @@ jobs:
   windows:
     name: Printing tests and package (Windows)
     runs-on: windows-2025
-    timeout-minutes: 25
+    timeout-minutes: 35
     env:
       QRPRINT_TEST_PRINTER: QR Print Test PDF
       QRPRINT_TEST_OUTPUT: C:\qrprint-out\out.pdf
@@ -96,12 +96,68 @@ jobs:
           & "$env:RUNNER_TEMP\unzipped\QR Print Agent\install.cmd" -Uninstall
           if (Test-Path $exe) { throw 'uninstall left the app behind' }
 
+      # The Store upload. Identity comes from repository variables (Settings, Secrets and variables,
+      # Actions, Variables) copied from Partner Center; without them it's a test package.
+      - name: Package for the Microsoft Store
+        shell: pwsh
+        env:
+          STORE_IDENTITY_NAME: ${{ vars.STORE_IDENTITY_NAME }}
+          STORE_PUBLISHER: ${{ vars.STORE_PUBLISHER }}
+          STORE_PUBLISHER_DISPLAY_NAME: ${{ vars.STORE_PUBLISHER_DISPLAY_NAME }}
+        run: |
+          $identity = @{}
+          if ($env:STORE_IDENTITY_NAME) {
+            $identity = @{ IdentityName = $env:STORE_IDENTITY_NAME; Publisher = $env:STORE_PUBLISHER; PublisherDisplayName = $env:STORE_PUBLISHER_DISPLAY_NAME }
+          } else {
+            '::warning::STORE_IDENTITY_NAME is not set: the .msix has placeholder identity and the Store will reject it.'
+          }
+          ./agent/tools/package-msix.ps1 -Version $env:AGENT_VERSION -Out "$env:RUNNER_TEMP\pkg" -Sumatra $env:SUMATRA_PATH @identity
+
+      # The Store signs the real package. Here a throwaway certificate signs a copy so Windows will
+      # install it, then the packaged app must start (unpaired: the pairing window) and uninstall cleanly.
+      - name: Install the MSIX (test-signed) and start
+        shell: pwsh
+        run: |
+          $msix = "$env:RUNNER_TEMP\pkg\qrprint-agent-$env:AGENT_VERSION-win-x64.msix"
+          $layout = "$env:RUNNER_TEMP\pkg\msix-layout"
+          [xml] $manifest = Get-Content "$layout\AppxManifest.xml"
+          $publisher = $manifest.Package.Identity.Publisher
+          $name = $manifest.Package.Identity.Name
+
+          $cert = New-SelfSignedCertificate -Type Custom -Subject $publisher -KeyUsage DigitalSignature `
+            -CertStoreLocation Cert:\CurrentUser\My -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}')
+          $password = ConvertTo-SecureString ([guid]::NewGuid().ToString()) -AsPlainText -Force
+          Export-PfxCertificate -Cert $cert -FilePath "$env:RUNNER_TEMP\test.pfx" -Password $password | Out-Null
+          Export-Certificate -Cert $cert -FilePath "$env:RUNNER_TEMP\test.cer" | Out-Null
+          Import-Certificate -FilePath "$env:RUNNER_TEMP\test.cer" -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
+
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64\signtool.exe" | Sort-Object { [version]$_.Directory.Parent.Name } | Select-Object -Last 1
+          $signed = "$env:RUNNER_TEMP\signed.msix"
+          Copy-Item $msix $signed
+          & $signtool.FullName sign /fd SHA256 /f "$env:RUNNER_TEMP\test.pfx" /p ([Net.NetworkCredential]::new('', $password).Password) $signed
+          if ($LASTEXITCODE) { throw "signtool failed ($LASTEXITCODE)" }
+
+          Add-AppxPackage $signed
+          $pkg = Get-AppxPackage -Name $name
+          if (-not $pkg) { throw 'MSIX did not install' }
+          "Installed $($pkg.PackageFullName)"
+          Start-Process "shell:AppsFolder\$($pkg.PackageFamilyName)!App"
+          Start-Sleep -Seconds 10
+          $p = Get-Process QrPrintAgent -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$($pkg.InstallLocation)*" }
+          if (-not $p) { throw 'the packaged app is not running' }
+          "Running from $($p.Path); window: '$($p.MainWindowTitle)'"
+          $p | Stop-Process -Force
+          Start-Sleep -Seconds 2
+          Remove-AppxPackage $pkg.PackageFullName
+          if (Get-AppxPackage -Name $name) { throw 'MSIX did not uninstall' }
+
       - uses: actions/upload-artifact@v4
         with:
           name: qrprint-agent-${{ env.AGENT_VERSION }}-win-x64
           path: |
             ${{ runner.temp }}/pkg/*.zip
             ${{ runner.temp }}/pkg/*.sha256
+            ${{ runner.temp }}/pkg/*.msix
           retention-days: 14
 
   # agent-vX.Y.Z tags: a GitHub Release with the zip that passed every check above.
@@ -129,5 +185,7 @@ jobs:
             echo "Unzip, then double-click install.cmd. See README.txt inside."
             echo
             echo "SHA-256: \`$(cut -d' ' -f1 ./*.sha256)\`"
+            echo
+            echo "The .msix is the Microsoft Store upload (unsigned until the Store signs it); shops use the zip."
           } > notes.md
-          gh release create "$TAG" ./*.zip ./*.sha256 --repo "$GITHUB_REPOSITORY" --title "QR Print Agent $version" --notes-file notes.md
+          gh release create "$TAG" ./*.zip ./*.sha256 ./*.msix --repo "$GITHUB_REPOSITORY" --title "QR Print Agent $version" --notes-file notes.md

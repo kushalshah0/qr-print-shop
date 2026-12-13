@@ -16,6 +16,6 @@ internal static class Program
         ApplicationConfiguration.Initialize();
         // Installed before anything is built, so the agent's background events reach this thread.
         SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
-        Application.Run(new TrayApp(minimized: args.Contains("--minimized")));
+        Application.Run(new TrayApp(minimized: args.Contains("--minimized") || Startup.LaunchedAtSignIn()));
     }
 }

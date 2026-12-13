@@ -54,7 +54,7 @@ internal sealed class TrayApp : ApplicationContext
     {
         if (_host.Paired)
         {
-            Startup.Refresh();
+            _ = Quietly(Startup.RefreshAsync());
             _host.Start();
             if (!minimized) ShowMain();
         }
@@ -97,12 +97,25 @@ internal sealed class TrayApp : ApplicationContext
         if (pair.ShowDialog() == DialogResult.OK)
         {
             // A shop PC should come back after a restart without anyone touching it.
-            if (!Startup.Enabled) Startup.Enabled = true;
+            _ = Quietly(Startup.SetAsync(true));
             ShowMain();
         }
         else if (!_host.Paired)
         {
             Quit(confirm: false); // nothing to do without a shop
+        }
+    }
+
+    /// <summary>Starting with Windows is a convenience: if Windows refuses, log it and keep printing.</summary>
+    private async Task Quietly(Task startup)
+    {
+        try
+        {
+            await startup;
+        }
+        catch (Exception e)
+        {
+            _host.Log.Write($"Start with Windows: {e.Message}");
         }
     }
 
@@ -123,7 +136,7 @@ internal sealed class TrayApp : ApplicationContext
     private void OpenLogs()
     {
         Directory.CreateDirectory(_host.Log.Dir);
-        Process.Start(new ProcessStartInfo("explorer.exe", $"\"{_host.Log.Dir}\"") { UseShellExecute = true });
+        Process.Start(new ProcessStartInfo("explorer.exe", $"\"{Startup.RealPath(_host.Log.Dir)}\"") { UseShellExecute = true });
     }
 
     private async void Quit(bool confirm = true)

@@ -73,6 +73,7 @@ internal static class Strings
     public const string SettingsRolesHint = "Printer roles set on the dashboard (Shop PCs) take priority over these.";
     public const string SettingsAutoPrint = "Print jobs automatically when the shop confirms them";
     public const string SettingsStartup = "Start QR Print when Windows starts";
+    public const string SettingsStartupBlocked = "Windows has QR Print switched off at startup. To start it with Windows, open Settings, Apps, Startup and switch QR Print Agent on.";
     public const string SettingsUnpair = "Remove pairing…";
     public const string SettingsUnpairConfirm = "This PC will stop printing for the shop until it is paired again. Remove it on the dashboard too. Continue?";
     public const string Save = "Save";
