@@ -63,6 +63,10 @@ switch (args.FirstOrDefault())
         using var term = PosixSignalRegistration.Create(PosixSignal.SIGTERM, c => { c.Cancel = true; stop.Cancel(); });
 
         await using var agent = new PrintAgent(store, config, printers, http, version, Log);
+        // Like a shop that picked its printers in the app: B/W on the laser, colour on the inkjet.
+        // (With no choice the server gives everything to the default printer, which can't print colour.)
+        if (config.Settings is { BwPrinter: null, ColorPrinter: null })
+            await agent.UpdateSettingsAsync(config.Settings with { BwPrinter = "HP LaserJet M111w", ColorPrinter = "Epson EcoTank L3250" });
         agent.Jobs.Changed += v =>
         {
             if (v.State is JobState.Claiming or JobState.Downloading) return;

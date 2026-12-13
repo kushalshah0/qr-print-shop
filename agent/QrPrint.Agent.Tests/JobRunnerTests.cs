@@ -112,6 +112,29 @@ public sealed class JobRunnerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Does_not_print_again_when_the_claim_says_the_file_was_already_printed()
+    {
+        _files["c2"] = Files.Pdf;
+        // A late delivery of a job this PC already printed: the server ignores the claim and says "done".
+        _claims["c2"] = () => FakeServer.Reply(200, new { ok = true, status = "done", printer = "HP LaserJet M111w", printSettings = "1x,simplex,monochrome", ignored = true });
+
+        _runner.Enqueue(Job("c2"));
+        await Wait.Until(() => States("c2").Contains(JobState.Skipped), "skipped");
+        Assert.Empty(_printers.Printed);
+        Assert.Equal(["c2:sent"], _server.Reports);
+    }
+
+    [Fact]
+    public async Task Prints_when_a_repeated_claim_says_the_file_is_still_sent_to_this_PC()
+    {
+        _files["c3"] = Files.Pdf; // the first claim got through but its answer was lost
+        _claims["c3"] = () => FakeServer.Reply(200, new { ok = true, status = "sent", printer = "HP LaserJet M111w", printSettings = "1x,simplex,monochrome", ignored = true });
+        _runner.Enqueue(Job("c3"));
+        await Wait.Until(() => States("c3").Contains(JobState.Done), "done");
+        Assert.Single(_printers.Printed);
+    }
+
+    [Fact]
     public async Task Reprint_uses_the_copy_saved_on_this_PC_when_the_server_deleted_its_own()
     {
         _copies.Save("d", Files.Pdf);

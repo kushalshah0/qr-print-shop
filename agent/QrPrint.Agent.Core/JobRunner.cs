@@ -52,8 +52,16 @@ public sealed class JobRunner
     /// <summary>Jobs waiting for "Print" because auto-print is off.</summary>
     public IReadOnlyCollection<AgentJob> Held => _held.Values.ToList();
 
+    /// <summary>Timed retries waiting to fire, by job id. A fresh delivery of the job replaces its retry.</summary>
+    private readonly ConcurrentDictionary<string, object> _retries = new();
+
     /// <summary>A job pushed by the server or found by the catch-up.</summary>
-    public void Enqueue(AgentJob job) => Enqueue(job, approved: false);
+    public void Enqueue(AgentJob job)
+    {
+        // Without this, a retry timer set while offline fired after the catch-up had printed the job.
+        _retries.TryRemove(job.Id, out _);
+        Enqueue(job, approved: false);
+    }
 
     private void Enqueue(AgentJob job, bool approved)
     {
@@ -133,6 +141,16 @@ public sealed class JobRunner
             Notify(job, JobState.Skipped, e.Message);
             return true;
         }
+        // A repeated claim answers with the file's current status: "sent" is still ours to print
+        // (an earlier claim got through but its answer was lost). Printing, done or failed means
+        // it was already handled; printing it again would be a second copy nobody paid for.
+        if (claim.Status is { } current && current != StatusEvents.Sent)
+        {
+            var message = $"Already {current} on the server; not printed again.";
+            _log($"{job.Label}: skipped: {message}");
+            Notify(job, JobState.Skipped, message);
+            return true;
+        }
 
         byte[] bytes;
         try
@@ -198,7 +216,13 @@ public sealed class JobRunner
 
     private void RetryLater(AgentJob job)
     {
-        _ = Task.Delay(_retryDelay, _clock).ContinueWith(_ => Enqueue(job, approved: true), TaskScheduler.Default);
+        var ticket = new object();
+        _retries[job.Id] = ticket;
+        _ = Task.Delay(_retryDelay, _clock).ContinueWith(_ =>
+        {
+            // Only if nothing delivered the job again meanwhile.
+            if (_retries.TryRemove(new KeyValuePair<string, object>(job.Id, ticket))) Enqueue(job, approved: true);
+        }, TaskScheduler.Default);
     }
 
     /// <summary>Queued first, then sent if the connection is up.</summary>
