@@ -7,20 +7,11 @@ type Report = { captureException: (err: unknown, ctx?: { tags?: Record<string, s
 let sentry: Report | null = null;
 
 export async function register() {
-  if (process.env.NEXT_RUNTIME !== 'nodejs' || !process.env.SENTRY_DSN) return;
-  const Sentry = await import('@sentry/node');
-  const { REPORT_DATA_COLLECTION, scrubReport } = await import('@qrprint/shared/error-reporting');
-  Sentry.init({
-    dsn: process.env.SENTRY_DSN,
-    environment: process.env.SENTRY_ENVIRONMENT || process.env.NODE_ENV || 'development',
-    release: process.env.APP_VERSION,
-    serverName: 'web',
-    dataCollection: REPORT_DATA_COLLECTION,
-    tracesSampleRate: 0,
-    beforeSend: (event) => scrubReport(event),
-    beforeBreadcrumb: (crumb) => (crumb.category === 'console' ? null : crumb),
-  });
-  sentry = Sentry;
+  // Written as `=== 'nodejs'` so the edge build drops the import (`next dev` compiles both).
+  if (process.env.NEXT_RUNTIME === 'nodejs' && process.env.SENTRY_DSN) {
+    const { initSentry } = await import('./instrumentation-node');
+    sentry = initSentry(process.env.SENTRY_DSN);
+  }
 }
 
 export async function onRequestError(err: unknown, request: { path: string; method: string }, context: { routePath: string; routeType: string }) {
