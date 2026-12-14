@@ -49,7 +49,7 @@ const saveIn = async (name) => {
   await section(name).getByRole('status').filter({ hasText: 'Saved' }).waitFor();
 };
 
-await page.goto(`${WEB}/dashboard/login`);
+await page.goto(`${WEB}/login`);
 await page.getByLabel('Phone number').fill('9800000000');
 await page.getByLabel('Password').fill('print1234');
 await page.getByRole('button', { name: 'Log in' }).click();
@@ -60,7 +60,7 @@ await page.screenshot({ path: join(OUT, '9a-settings.png'), fullPage: true });
 ok('Settings opened from the board');
 
 // Shop details.
-const address = section('Shop').getByLabel('Address');
+const address = section('Shop').getByLabel('Address', { exact: true });
 const oldAddress = await address.inputValue();
 await address.fill('New Baneshwor, Kathmandu');
 await saveIn('Shop');
@@ -93,7 +93,7 @@ await phone.getByText('Open now').waitFor();
 ok(`opening hours: closed today -> customers see "Opens ${openDay} at 10:00" and can't order; schedule removed -> open again`);
 
 // Prices.
-const bwOne = section('Prices').getByLabel('B/W, One side, rupees per page side');
+const bwOne = section('Prices').getByLabel('B/W, One side, rupees per page side', { exact: true });
 await bwOne.fill('2.5x');
 await section('Prices').getByRole('button', { name: 'Save' }).click();
 await section('Prices').getByText('Enter prices like 2 or 1.50.').waitFor();
@@ -134,7 +134,6 @@ await address.fill(oldAddress);
 await saveIn('Shop');
 
 // Reports: from the board, this month's totals and the CSV download.
-await page.getByRole('link', { name: 'Back to the board' }).click();
 await page.getByRole('link', { name: 'Reports' }).click();
 await page.getByRole('button', { name: 'This month' }).click();
 await page.getByRole('row', { name: /^Total/ }).waitFor();

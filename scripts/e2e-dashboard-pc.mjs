@@ -51,14 +51,14 @@ const fail = async (err) => {
 process.on('unhandledRejection', fail);
 process.on('uncaughtException', fail);
 
-await page.goto(`${WEB}/dashboard/login`);
+await page.goto(`${WEB}/login`);
 await page.getByLabel('Phone number').fill('9800000000');
 await page.getByLabel('Password').fill('print1234');
 await page.getByRole('button', { name: 'Log in' }).click();
 await page.getByText('Live', { exact: true }).waitFor();
 
 // Add PC: open the dialog, make a code, pair the fake agent with it.
-await page.locator('header').getByRole('button', { name: /Add PC|PC online|PC offline|Check printers/ }).click();
+await page.locator('aside').getByRole('button', { name: /Add PC|PC online|PC offline|Check printers/ }).click();
 const dialog = page.getByRole('dialog');
 // A shop with no PC gets a code as soon as the dialog opens; otherwise press Add PC.
 const codeEl = dialog.locator('[aria-live="polite"]').first();
@@ -78,8 +78,8 @@ await dialog.getByText('Front counter PC is paired.').waitFor({ timeout: 15_000 
 await dialog.getByText('HP LaserJet M111w').first().waitFor({ timeout: 15_000 });
 await shot('8b-add-pc-paired');
 await dialog.getByRole('button', { name: 'Close' }).click();
-await page.locator('header').getByRole('button', { name: 'PC online' }).waitFor();
-ok(`PC paired from the dashboard with code ${shown}; header shows "PC online"`);
+await page.locator('aside').getByRole('button', { name: 'PC online' }).waitFor();
+ok(`PC paired from the dashboard with code ${shown}; sidebar shows "PC online"`);
 
 /** A pay-at-pickup order goes straight to the queue; the agent is set to jam it. Returns its card once it shows the error. */
 async function jammedOrder() {
@@ -124,21 +124,21 @@ if (!agent.state.printed.some((p) => p.job.pickupCode === order.pickupCode && p.
 ok('"Reprint on…" Epson EcoTank L3250: printed there');
 
 // Printer roles: with the laser "Not used" no printer takes B/W, and the chip asks to check.
-await page.locator('header').getByRole('button', { name: 'PC online' }).click();
+await page.locator('aside').getByRole('button', { name: 'PC online' }).click();
 await dialog.locator('li', { hasText: 'Front counter PC' }).first().getByRole('combobox', { name: 'What HP LaserJet M111w prints' }).selectOption('off');
 await dialog.getByText(/No online printer takes B\/W jobs/).waitFor();
 await shot('8e-printer-roles-gap');
 await dialog.getByRole('button', { name: 'Close' }).click();
-await page.locator('header').getByRole('button', { name: 'Check printers' }).waitFor();
-await page.locator('header').getByRole('button', { name: 'Check printers' }).click();
+await page.locator('aside').getByRole('button', { name: 'Check printers' }).waitFor();
+await page.locator('aside').getByRole('button', { name: 'Check printers' }).click();
 await dialog.locator('li', { hasText: 'Front counter PC' }).first().getByRole('combobox', { name: 'What HP LaserJet M111w prints' }).selectOption('bw');
 await dialog.getByText(/No online printer takes/).waitFor({ state: 'detached' });
 await dialog.getByRole('button', { name: 'Close' }).click();
-await page.locator('header').getByRole('button', { name: 'PC online' }).waitFor();
+await page.locator('aside').getByRole('button', { name: 'PC online' }).waitFor();
 ok('laser set to "Not used": "Check printers" warning; set back to B/W only: "PC online"');
 
 // Remove the PC.
-await page.locator('header').getByRole('button', { name: 'PC online' }).click();
+await page.locator('aside').getByRole('button', { name: 'PC online' }).click();
 // Earlier interrupted runs may have left PCs with the same name; remove them all.
 const mine = dialog.locator('li', { hasText: 'Front counter PC' });
 for (let n = await mine.count(); n > 0; n--) {

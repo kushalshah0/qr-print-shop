@@ -3,7 +3,6 @@
 import { planState } from '@qrprint/shared/accounts';
 import type { Weekday } from '@qrprint/shared/open-hours';
 import { QUEUE_COLUMNS, QueueColumn } from '@qrprint/shared/order-state';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { io, Socket } from 'socket.io-client';
@@ -11,10 +10,11 @@ import { t } from '@/i18n';
 import { API_ORIGIN, api, ApiError } from '@/lib/api';
 import { clearSession, getSession, Session } from '@/lib/session';
 import type { AgentView, QueueItem } from '@/lib/types';
-import { ErrorNote, InkStrip, Spinner } from '../ui';
+import { ErrorNote, Spinner } from '../ui';
 import { OrderCard } from './order-card';
-import { ShopPcs } from './shop-pcs';
 import { chime } from './sound';
+import { SidebarButton, useAgents } from './shell';
+import { ThemeToggle } from '../theme-toggle';
 
 type OpenState = { isOpen: boolean; takingOrders: boolean; nextOpening: { day: Weekday; time: string; today: boolean; tomorrow: boolean } | null };
 
@@ -30,7 +30,7 @@ export function Board() {
   const [tab, setTab] = useState<QueueColumn>('check_payment');
   const [error, setError] = useState<string | null>(null);
   // null until loaded, so the PC chip can't offer "Add PC" for a shop that already has one.
-  const [agents, setAgents] = useState<AgentView[] | null>(null);
+  const { agents, setAgents } = useAgents();
   const [plan, setPlan] = useState<{ plan: string; expiresAt: string | null } | null>(null);
   const [, setNow] = useState(Date.now());
   const itemsRef = useRef(items);
@@ -40,7 +40,7 @@ export function Board() {
   const logout = useCallback(
     (reason?: string) => {
       clearSession(reason);
-      router.replace('/dashboard/login');
+      router.replace('/login');
     },
     [router],
   );
@@ -56,7 +56,7 @@ export function Board() {
   // Session, first load and the live socket.
   useEffect(() => {
     const s = getSession();
-    if (!s) return router.replace('/dashboard/login');
+    if (!s) return router.replace('/login');
     // A temporary password (new login or reset) must be replaced before anything else.
     if (s.mustChangePassword) return router.replace('/dashboard/account?first=1');
     setSessionState(s);
@@ -66,9 +66,6 @@ export function Board() {
         setItems(new Map(list.map((o) => [o.id, o])));
         setLoaded(true);
       })
-      .catch(handle);
-    api<AgentView[]>('/shop/agents', { token: s.token })
-      .then(setAgents)
       .catch(handle);
     api<OpenState>('/shop/settings', { token: s.token })
       .then((st) => {
@@ -173,16 +170,6 @@ export function Board() {
     }
   }
 
-  async function downloadPoster() {
-    if (!session) return;
-    const res = await fetch(`${API_ORIGIN}/api/shop/poster.pdf`, { headers: { authorization: `Bearer ${session.token}` } });
-    if (!res.ok) return setError(t.errors.generic);
-    const url = URL.createObjectURL(await res.blob());
-    const a = Object.assign(document.createElement('a'), { href: url, download: `${session.shop.slug}-qr-poster.pdf` });
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 10_000);
-  }
-
   if (!session) return null;
 
   const collect = columns.to_collect;
@@ -193,15 +180,17 @@ export function Board() {
       <header className="border-b border-hairline bg-sheet">
         <div className="mx-auto flex max-w-[1400px] flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
           <div className="flex min-w-0 items-center gap-3">
-            <InkStrip />
-            <h1 className="truncate font-display text-lead font-semibold">{session.shop.name}</h1>
+            <SidebarButton />
+            <h1 className="min-w-0 truncate font-display text-lead font-semibold">
+              {session.shop.name} <span className="font-normal text-graphite">/ {t.dashboard.nav.orders}</span>
+            </h1>
             <span className={`flex items-center gap-1.5 text-small ${live ? 'text-cyan-ink' : 'text-graphite'}`} aria-live="polite">
               <span aria-hidden className={`h-2 w-2 rounded-full ${live ? 'bg-cyan-ink' : 'bg-graphite'}`} />
               {live ? t.dashboard.live : t.dashboard.reconnecting}
             </span>
           </div>
           <div className="ml-auto flex flex-wrap items-center justify-end gap-x-4">
-            {agents && <ShopPcs token={session.token} agents={agents} onChange={setAgents} />}
+            <ThemeToggle className="text-graphite hover:text-toner" />
             {isOpen !== null && (
               <label className="flex min-h-11 items-center gap-2 text-small font-semibold">
                 <input type="checkbox" role="switch" checked={isOpen} onChange={toggleOpen} className="peer sr-only" />
@@ -216,21 +205,6 @@ export function Board() {
                 {t.dashboard.closedByHours(nextOpen.today ? nextOpen.time : nextOpen.tomorrow ? `tomorrow ${nextOpen.time}` : `${t.settings.hours.days[nextOpen.day]} ${nextOpen.time}`)}
               </span>
             )}
-            <Link href="/dashboard/reports" className="flex min-h-11 items-center text-small font-semibold text-cyan-ink underline-offset-4 hover:underline">
-              {t.dashboard.reportsLink}
-            </Link>
-            <Link href="/dashboard/settings" className="flex min-h-11 items-center text-small font-semibold text-cyan-ink underline-offset-4 hover:underline">
-              {t.dashboard.settingsLink}
-            </Link>
-            <Link href="/dashboard/account" className="flex min-h-11 items-center text-small font-semibold text-cyan-ink underline-offset-4 hover:underline">
-              {t.dashboard.accountLink}
-            </Link>
-            <button className="min-h-11 text-small font-semibold text-cyan-ink underline-offset-4 hover:underline" onClick={downloadPoster}>
-              {t.dashboard.poster}
-            </button>
-            <button className="min-h-11 text-small text-graphite underline-offset-4 hover:underline" onClick={() => logout()}>
-              {t.dashboard.logOut}
-            </button>
           </div>
         </div>
       </header>

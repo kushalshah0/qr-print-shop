@@ -285,6 +285,13 @@ export const en = {
     signUpLink: 'Sign up',
     closedByHours: (when: string) => `Closed now, opens ${when}`,
     poster: 'QR poster',
+    nav: { orders: 'Orders', reports: 'Reports', settings: 'Settings', account: 'Account', poster: 'QR poster', menu: 'Menu', close: 'Close menu', open: 'Show the menu', fold: 'Hide the menu' },
+    posterPage: {
+      intro: 'Put this on your counter. Customers scan the code to open your shop page and send their files.',
+      download: 'Download PDF',
+      loading: 'Making your poster…',
+      noPreview: 'This browser cannot show the preview. Download the PDF to see and print it.',
+    },
     live: 'Live',
     reconnecting: 'Reconnecting',
     columns: {

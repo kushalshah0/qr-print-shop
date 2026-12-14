@@ -9,7 +9,7 @@ import { Button, ErrorNote, Spinner } from '../ui';
 
 const minsSince = (iso: string | null) => (iso ? Math.floor((Date.now() - new Date(iso).getTime()) / 60_000) : 0);
 
-/** Header chip showing whether the shop PC is printing, and the "Shop PCs" dialog behind it. */
+/** Sidebar button showing whether the shop PC is printing, and the "Shop PCs" dialog behind it. */
 export function ShopPcs({ token, agents, onChange }: { token: string; agents: AgentView[]; onChange: (a: AgentView[]) => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [code, setCode] = useState<{ code: string; expiresAt: string } | null>(null);
@@ -111,7 +111,7 @@ export function ShopPcs({ token, agents, onChange }: { token: string; agents: Ag
   return (
     <>
       <button
-        className="flex min-h-11 items-center gap-1.5 rounded-sheet px-2 text-small font-semibold hover:bg-paper"
+        className="flex min-h-11 w-full items-center gap-2 rounded-sheet px-3 text-left font-semibold hover:bg-paper"
         onClick={() => {
           setError(null);
           setJustPaired(null);

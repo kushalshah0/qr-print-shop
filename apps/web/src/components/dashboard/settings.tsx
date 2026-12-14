@@ -2,13 +2,14 @@
 
 import { WEEKDAYS, type OpenHours, type Weekday } from '@qrprint/shared/open-hours';
 import { formatRupees } from '@qrprint/shared/price';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { t } from '@/i18n';
 import { api, ApiError } from '@/lib/api';
 import { clearSession, getSession, type Session } from '@/lib/session';
-import { Button, ErrorNote, InkStrip, Spinner } from '../ui';
+import { Button, ErrorNote, Spinner } from '../ui';
+import { SidebarButton } from './shell';
+import { ThemeToggle } from '../theme-toggle';
 
 type Rule = { colorMode: 'bw' | 'color'; sides: 'single' | 'double'; pricePerPagePaisa: number };
 interface ShopSettings {
@@ -69,7 +70,7 @@ export function Settings() {
         .catch((e) => {
           if (e instanceof ApiError && e.status === 401) {
             clearSession(e.message);
-            router.replace('/dashboard/login');
+            router.replace('/login');
           } else setLoadError(e instanceof ApiError ? e.message : t.errors.generic);
         }),
     [router],
@@ -77,7 +78,7 @@ export function Settings() {
 
   useEffect(() => {
     const ses = getSession();
-    if (!ses) return router.replace('/dashboard/login');
+    if (!ses) return router.replace('/login');
     setSessionState(ses);
     void load(ses.token);
   }, [load, router]);
@@ -88,20 +89,16 @@ export function Settings() {
   return (
     <div className="min-h-dvh">
       <header className="border-b border-hairline bg-sheet">
-        <div className="mx-auto flex max-w-3xl items-center gap-3 px-4 py-3">
-          <InkStrip />
-          <h1 className="min-w-0 truncate font-display text-lead font-semibold">{session.shop.name}</h1>
-          <span className="text-graphite" aria-hidden>
-            /
-          </span>
-          <span className="font-display text-lead text-graphite">{s.title}</span>
-          <Link href="/dashboard" className="ml-auto flex min-h-11 items-center text-small font-semibold text-cyan-ink underline-offset-4 hover:underline">
-            {s.back}
-          </Link>
+        <div className="flex items-center gap-3 px-4 py-3 lg:px-6">
+          <SidebarButton />
+          <h1 className="min-w-0 truncate font-display text-lead font-semibold">
+            {session.shop.name} <span className="font-normal text-graphite">/ {s.title}</span>
+          </h1>
+          <ThemeToggle className="ml-auto flex-none text-graphite hover:text-toner" />
         </div>
       </header>
 
-      <main className="mx-auto grid max-w-3xl gap-5 px-4 py-6">
+      <main className="grid max-w-3xl gap-5 px-4 py-6 lg:px-6">
         {!isOwner && <ErrorNote>{s.ownerOnly}</ErrorNote>}
         {loadError && <ErrorNote>{loadError}</ErrorNote>}
         {!data && !loadError && (
@@ -191,9 +188,10 @@ const field = 'min-h-12 w-full rounded-sheet border border-hairline bg-sheet px-
 const labelText = 'text-small font-semibold text-graphite';
 
 function ShopSection({ token, data, onSaved }: SectionProps) {
-  const [form, setForm] = useState({ name: data.name, address: data.address, phone: data.phone });
+  const [form, setForm] = useState({ name: data.name, slug: data.slug, address: data.address, phone: data.phone });
   const { busy, error, saved, save } = useSave(token, onSaved);
-  const dirty = form.name !== data.name || form.address !== data.address || form.phone !== data.phone;
+  const dirty = form.name !== data.name || form.slug !== data.slug || form.address !== data.address || form.phone !== data.phone;
+  const pageBase = data.shopUrl.slice(0, data.shopUrl.length - data.slug.length).replace(/^https?:\/\//, '');
   return (
     <Section title={s.shop.title} id="set-shop" busy={busy} error={error} saved={saved} dirty={dirty} onSubmit={() => void save('/shop/settings', 'PATCH', form)}>
       <p className="text-small text-graphite">
@@ -214,6 +212,21 @@ function ShopSection({ token, data, onSaved }: SectionProps) {
           />
         </label>
       ))}
+      <label className="grid gap-1">
+        <span className={labelText}>{s.shop.slug}</span>
+        <span className="flex min-w-0 items-center rounded-sheet border border-hairline bg-sheet focus-within:border-cyan-ink">
+          <span className="flex-none pl-3 text-small text-graphite">{pageBase}</span>
+          <input
+            className="min-h-12 w-full min-w-0 bg-transparent pr-3 text-base outline-none"
+            value={form.slug}
+            maxLength={40}
+            autoCapitalize="none"
+            spellCheck={false}
+            onChange={(e) => setForm({ ...form, slug: e.target.value.toLowerCase().replace(/\s+/g, '-') })}
+          />
+        </span>
+        {form.slug !== data.slug && <span className="text-small font-semibold text-toner">{s.shop.slugChanged}</span>}
+      </label>
     </Section>
   );
 }
@@ -537,7 +550,7 @@ function QrCodes({ token, data, onSaved }: SectionProps) {
           {data.qrCodes.map((q) => (
             <li key={q.id} className={`flex gap-3 rounded-sheet border border-hairline p-3 ${q.enabled ? '' : 'bg-paper'}`}>
               {/* eslint-disable-next-line @next/next/no-img-element -- a short-lived signed R2 URL */}
-              <img src={q.imageUrl} alt={`${q.label} QR code`} className={`h-24 w-24 flex-none rounded-sheet border border-hairline object-contain bg-white ${q.enabled ? '' : 'opacity-40'}`} />
+              <img src={q.imageUrl} alt={`${q.label} QR code`} className={`h-24 w-24 flex-none rounded-sheet border border-hairline object-contain bg-[#fff] ${q.enabled ? '' : 'opacity-40'}`} />
               <div className="flex min-w-0 flex-1 flex-col gap-1">
                 <p className="truncate font-semibold">{q.label}</p>
                 <label className="flex min-h-11 items-center gap-2 text-small">

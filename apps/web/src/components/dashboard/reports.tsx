@@ -1,13 +1,14 @@
 'use client';
 
 import { formatRupees } from '@qrprint/shared/price';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { t } from '@/i18n';
 import { API_ORIGIN, api, ApiError } from '@/lib/api';
 import { clearSession, getSession, type Session } from '@/lib/session';
-import { Button, ErrorNote, InkStrip, Spinner } from '../ui';
+import { Button, ErrorNote, Spinner } from '../ui';
+import { SidebarButton } from './shell';
+import { ThemeToggle } from '../theme-toggle';
 
 interface Row {
   period: string;
@@ -63,7 +64,7 @@ export function Reports() {
     (e: unknown) => {
       if (e instanceof ApiError && e.status === 401) {
         clearSession(e.message);
-        router.replace('/dashboard/login');
+        router.replace('/login');
       } else setError(e instanceof ApiError ? e.message : t.errors.generic);
     },
     [router],
@@ -71,7 +72,7 @@ export function Reports() {
 
   useEffect(() => {
     const s = getSession();
-    if (!s) return router.replace('/dashboard/login');
+    if (!s) return router.replace('/login');
     setSessionState(s);
   }, [router]);
 
@@ -116,20 +117,16 @@ export function Reports() {
   return (
     <div className="min-h-dvh">
       <header className="border-b border-hairline bg-sheet">
-        <div className="mx-auto flex max-w-5xl items-center gap-3 px-4 py-3">
-          <InkStrip />
-          <h1 className="min-w-0 truncate font-display text-lead font-semibold">{session.shop.name}</h1>
-          <span className="text-graphite" aria-hidden>
-            /
-          </span>
-          <span className="font-display text-lead text-graphite">{r.title}</span>
-          <Link href="/dashboard" className="ml-auto flex min-h-11 items-center text-small font-semibold text-cyan-ink underline-offset-4 hover:underline">
-            {t.settings.back}
-          </Link>
+        <div className="flex items-center gap-3 px-4 py-3 lg:px-6">
+          <SidebarButton />
+          <h1 className="min-w-0 truncate font-display text-lead font-semibold">
+            {session.shop.name} <span className="font-normal text-graphite">/ {r.title}</span>
+          </h1>
+          <ThemeToggle className="ml-auto flex-none text-graphite hover:text-toner" />
         </div>
       </header>
 
-      <main className="mx-auto grid max-w-5xl gap-5 px-4 py-6">
+      <main className="grid max-w-5xl gap-5 px-4 py-6 lg:px-6">
         <div className="flex flex-wrap items-end gap-x-6 gap-y-3">
           <div role="group" aria-label={r.rangeLabel} className="flex flex-wrap gap-2">
             {(Object.keys(r.ranges) as (keyof typeof r.ranges)[]).map((k) => (

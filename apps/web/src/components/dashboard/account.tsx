@@ -1,13 +1,15 @@
 'use client';
 
 import { passwordError } from '@qrprint/shared/accounts';
-import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { t } from '@/i18n';
 import { api, ApiError } from '@/lib/api';
 import { clearSession, getSession, setSession, type Session } from '@/lib/session';
-import { Button, ErrorNote, InkStrip, Spinner } from '../ui';
+import { Button, ErrorNote, Spinner } from '../ui';
+import { PasswordInput } from '@/components/password-input';
+import { SidebarButton } from './shell';
+import { ThemeToggle } from '../theme-toggle';
 
 const a = t.account;
 const field = 'min-h-12 w-full rounded-sheet border border-hairline bg-sheet px-3 text-base focus-visible:border-cyan-ink';
@@ -32,14 +34,14 @@ export function Account() {
   const signOut = useCallback(
     (reason?: string) => {
       clearSession(reason);
-      router.replace('/dashboard/login');
+      router.replace('/login');
     },
     [router],
   );
 
   useEffect(() => {
     const s = getSession();
-    if (!s) return router.replace('/dashboard/login');
+    if (!s) return router.replace('/login');
     setSessionState(s);
   }, [router]);
 
@@ -49,21 +51,15 @@ export function Account() {
   return (
     <div className="min-h-dvh">
       <header className="border-b border-hairline bg-sheet">
-        <div className="mx-auto flex max-w-3xl items-center gap-3 px-4 py-3">
-          <InkStrip />
-          <h1 className="min-w-0 truncate font-display text-lead font-semibold">{session.shop.name}</h1>
-          <span className="text-graphite" aria-hidden>
-            /
-          </span>
-          <span className="font-display text-lead text-graphite">{a.title}</span>
-          {!mustChange && (
-            <Link href="/dashboard" className="ml-auto flex min-h-11 items-center text-small font-semibold text-cyan-ink underline-offset-4 hover:underline">
-              {a.back}
-            </Link>
-          )}
+        <div className="flex items-center gap-3 px-4 py-3 lg:px-6">
+          <SidebarButton />
+          <h1 className="min-w-0 truncate font-display text-lead font-semibold">
+            {session.shop.name} <span className="font-normal text-graphite">/ {a.title}</span>
+          </h1>
+          <ThemeToggle className="ml-auto flex-none text-graphite hover:text-toner" />
         </div>
       </header>
-      <main className="mx-auto grid max-w-3xl gap-5 px-4 py-6">
+      <main className="grid max-w-3xl gap-5 px-4 py-6 lg:px-6">
         <PasswordSection
           session={session}
           mustChange={mustChange}
@@ -116,16 +112,16 @@ function PasswordSection({ session, mustChange, onChanged, onSignedOut }: { sess
       <form onSubmit={submit} className="mt-4 grid gap-4 sm:max-w-sm">
         <label className="grid gap-1">
           <span className={label}>{mustChange ? a.currentTemporary : a.current}</span>
-          <input className={field} type="password" autoComplete="current-password" required value={form.current} onChange={(e) => setForm({ ...form, current: e.target.value })} />
+          <PasswordInput className={field} autoComplete="current-password" required value={form.current} onChange={(e) => setForm({ ...form, current: e.target.value })} />
         </label>
         <label className="grid gap-1">
           <span className={label}>{a.newPassword}</span>
-          <input className={field} type="password" autoComplete="new-password" required value={form.next} onChange={(e) => setForm({ ...form, next: e.target.value })} />
+          <PasswordInput className={field} autoComplete="new-password" required value={form.next} onChange={(e) => setForm({ ...form, next: e.target.value })} />
           <span className="text-small text-graphite">{t.signup.passwordHint}</span>
         </label>
         <label className="grid gap-1">
           <span className={label}>{a.confirm}</span>
-          <input className={field} type="password" autoComplete="new-password" required value={form.confirm} onChange={(e) => setForm({ ...form, confirm: e.target.value })} />
+          <PasswordInput className={field} autoComplete="new-password" required value={form.confirm} onChange={(e) => setForm({ ...form, confirm: e.target.value })} />
         </label>
         {error && <ErrorNote>{error}</ErrorNote>}
         {done && (
