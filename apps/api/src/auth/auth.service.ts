@@ -1,7 +1,7 @@
 import { ConflictException, ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { checkPassword, DEFAULT_MIN_ORDER_PAISA, DEFAULT_RATES, DUMMY_PASSWORD_HASH, hashPassword, Prisma, type ShopUser } from '@qrprint/db';
-import { normalizePhone, slugError, TRIAL_DAYS, type ChangePasswordInput, type LoginInput, type SignupInput } from '@qrprint/shared';
+import { normalizePhone, slugCandidates, slugError, TRIAL_DAYS, type ChangePasswordInput, type LoginInput, type SignupInput } from '@qrprint/shared';
 import { AuditService } from '../accounts/audit.service';
 import { ShopUsersService } from '../accounts/shop-users.service';
 import { PrismaService } from '../infra/prisma.service';
@@ -54,18 +54,21 @@ export class AuthService {
    * default prices, a trial plan from approval, and closed for orders.
    */
   async signup(input: SignupInput) {
-    const [slugTaken, phoneTaken] = await Promise.all([
-      this.prisma.db.shop.findUnique({ where: { slug: input.slug }, select: { id: true } }),
+    // The shop page address comes from the name; the owner can change it later in Settings.
+    const candidates = slugCandidates(input.shopName);
+    const [taken, phoneTaken] = await Promise.all([
+      this.prisma.db.shop.findMany({ where: { slug: { in: candidates } }, select: { slug: true } }),
       this.prisma.db.shopUser.findUnique({ where: { phone: input.phone }, select: { id: true } }),
     ]);
-    if (slugTaken) throw new ConflictException('That web address is taken. Try adding your area, e.g. -baneshwor.');
+    const used = new Set(taken.map((s) => s.slug));
+    const slug = candidates.find((c) => !used.has(c)) ?? `${candidates[0]!.slice(0, 33)}-${Date.now().toString(36).slice(-6)}`;
     if (phoneTaken) throw new ConflictException('This phone number already has a login. Log in instead, or use another number.');
 
     const passwordHash = await hashPassword(input.password);
     try {
       const shop = await this.prisma.db.$transaction(async (tx) => {
         const shop = await tx.shop.create({
-          data: { slug: input.slug, name: input.shopName, address: input.address, phone: input.phone, status: 'pending', isOpen: false, plan: 'trial' },
+          data: { slug, name: input.shopName, address: input.address, phone: input.phone, status: 'pending', isOpen: false, plan: 'trial' },
         });
         await tx.priceRule.createMany({
           data: DEFAULT_RATES.map((r) => ({ shopId: shop.id, ...r, paperSize: 'A4' as const, layout: 'fit' as const, minOrderPaisa: DEFAULT_MIN_ORDER_PAISA })),
@@ -84,7 +87,7 @@ export class AuthService {
       };
     } catch (err) {
       // Two sign-ups racing for the same slug or phone.
-      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') throw new ConflictException('That web address or phone number was just taken. Try again.');
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') throw new ConflictException('That phone number was just taken, or another shop of the same name signed up at the same moment. Try again.');
       throw err;
     }
   }

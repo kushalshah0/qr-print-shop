@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { passwordError, planState, slugError, slugify } from './accounts';
+import { passwordError, planState, slugCandidates, slugError, slugify } from './accounts';
 import { adminShopStatusSchema, changePasswordSchema, shopUserCreateSchema, signupSchema } from './schemas';
 
 describe('slugify', () => {
@@ -8,6 +8,17 @@ describe('slugify', () => {
     expect(slugify('  Café Prints!! ')).toBe('cafe-prints');
     expect(slugify('A'.repeat(60))).toHaveLength(40);
     expect(slugify('Print ' + 'x'.repeat(33) + ' -- end')).not.toMatch(/-$/);
+  });
+});
+
+describe('slugCandidates', () => {
+  it('starts from the name, then numbers it', () => {
+    expect(slugCandidates('New Lumbini Books & Stationery', 3)).toEqual(['new-lumbini-books-stationery', 'new-lumbini-books-stationery-2', 'new-lumbini-books-stationery-3']);
+    for (const c of slugCandidates('A'.repeat(60), 12)) expect(slugError(c)).toBeNull();
+  });
+  it('falls back when the name makes no usable address', () => {
+    expect(slugCandidates('लुम्बिनी', 2)).toEqual(['print-shop', 'print-shop-2']);
+    expect(slugCandidates('Login', 1)).toEqual(['print-shop']);
   });
 });
 
@@ -41,16 +52,13 @@ describe('planState', () => {
 });
 
 describe('signupSchema', () => {
-  const ok = { shopName: 'Sharma Photocopy', slug: 'Sharma-Photocopy', address: 'Baneshwor', ownerName: 'Ram', phone: '980-000 0001', password: 'blue-printer-42', acceptTerms: true };
-  it('normalises phone and slug', () => {
-    const v = signupSchema.parse(ok);
-    expect(v.phone).toBe('9800000001');
-    expect(v.slug).toBe('sharma-photocopy');
+  const ok = { shopName: 'Sharma Photocopy', address: 'Baneshwor', ownerName: 'Ram', phone: '980-000 0001', password: 'blue-printer-42', acceptTerms: true };
+  it('normalises the phone', () => {
+    expect(signupSchema.parse(ok).phone).toBe('9800000001');
   });
-  it('rejects bad phones, reserved slugs, weak passwords and unaccepted terms', () => {
+  it('rejects bad phones, weak passwords and unaccepted terms', () => {
     const issues = (x: object) => signupSchema.safeParse({ ...ok, ...x }).error?.issues.map((i) => i.path.join('.'));
     expect(issues({ phone: '01-4000000' })).toContain('phone');
-    expect(issues({ slug: 'admin' })).toContain('slug');
     expect(issues({ password: '12345678' })).toContain('password');
     expect(issues({ password: 'pw9800000001' })).toContain('password');
     expect(issues({ acceptTerms: false })).toContain('acceptTerms');

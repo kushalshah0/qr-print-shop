@@ -65,7 +65,7 @@ process.on('unhandledRejection', fail);
 process.on('uncaughtException', fail);
 
 const shopLogin = async (page, phone, password) => {
-  await page.goto(`${WEB}/dashboard/login`);
+  await page.goto(`${WEB}/login`);
   await page.getByLabel('Phone number').fill(phone);
   await page.getByLabel('Password').fill(password);
   await page.getByRole('button', { name: 'Log in' }).click();
@@ -78,13 +78,13 @@ await owner.getByLabel(/^Address/).fill('Test Chowk, Kathmandu');
 await owner.getByLabel('Your name').fill('Test Owner');
 await owner.getByLabel('Mobile number').fill(ownerPhone);
 await owner.locator('input[autocomplete="new-password"]').fill(ownerPassword);
-await owner.getByText('Available').waitFor();
 await owner.getByRole('checkbox').check();
 await owner.screenshot({ path: join(OUT, '20-signup.png'), fullPage: true });
 await owner.getByRole('button', { name: 'Sign up' }).click();
 await owner.getByText('Thanks, we have your sign-up').waitFor();
+await owner.getByText(/Your shop page: .*\/s\/browser-test-prints-/).waitFor();
 await owner.screenshot({ path: join(OUT, '21-signup-done.png'), fullPage: true });
-ok('shop signed up');
+ok('shop signed up; its page address is made from the name');
 
 await shopLogin(owner, ownerPhone, ownerPassword);
 await owner.getByText('waiting for approval').waitFor();
@@ -157,7 +157,7 @@ await admin.getByLabel('Why is this shop suspended?').fill('Plan payment is over
 await admin.getByRole('button', { name: 'Suspend shop' }).click();
 await admin.getByRole('button', { name: 'Reactivate' }).waitFor();
 await admin.screenshot({ path: join(OUT, '26-admin-shop-suspended.png'), fullPage: true });
-await owner.waitForURL('**/dashboard/login', { timeout: 15_000 });
+await owner.waitForURL('**/login', { timeout: 15_000 });
 await owner.getByText('Plan payment is overdue').waitFor();
 await owner.screenshot({ path: join(OUT, '27-owner-suspended.png'), fullPage: true });
 ok('suspending signed the owner out, with the reason');

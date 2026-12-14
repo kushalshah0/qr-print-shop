@@ -93,7 +93,14 @@ export class ShopSettingsService {
     const data: Prisma.ShopUpdateInput = { ...rest, openHours: undefined };
     if (isOpen !== undefined) data.isOpen = isOpen;
     if ('openHours' in input) data.openHours = input.openHours === null ? Prisma.DbNull : (input.openHours as Prisma.InputJsonValue);
-    await this.prisma.db.shop.update({ where: { id: user.shopId }, data });
+    try {
+      await this.prisma.db.shop.update({ where: { id: user.shopId }, data });
+    } catch (err) {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+        throw new ConflictException('That web address is taken. Try adding your area, for example -thapathali.');
+      }
+      throw err;
+    }
     return this.get(user.shopId);
   }
 

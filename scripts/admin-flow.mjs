@@ -49,7 +49,7 @@ const run = Date.now().toString(36).slice(-5);
 const phone = (n) => `98${String(Date.now()).slice(-7)}${n}`;
 const ownerPhone = phone(1);
 const staffPhone = phone(2);
-const slug = `test-shop-${run}`;
+const slug = `test-print-${run}`; // made from the shop name
 const created = [];
 
 try {
@@ -63,12 +63,16 @@ try {
   assert.equal(bad.status, 400);
 
   const signup = await ok('POST', '/auth/signup', {
-    body: { shopName: `Test Print ${run}`, slug, address: 'New Road, Kathmandu', ownerName: 'Hari Test', phone: ownerPhone, password: 'blue-printer-42', acceptTerms: true },
+    body: { shopName: `Test Print ${run}`, address: 'New Road, Kathmandu', ownerName: 'Hari Test', phone: ownerPhone, password: 'blue-printer-42', acceptTerms: true },
   });
   const shopRow = await prisma.shop.findUnique({ where: { slug } });
   created.push(shopRow.id);
   assert.equal(signup.shop.status, 'pending');
-  assert.equal((await call('POST', '/auth/signup', { body: { shopName: 'Again', slug, address: 'Somewhere', ownerName: 'X', phone: phone(3), password: 'blue-printer-42', acceptTerms: true } })).status, 409);
+  assert.equal((await call('POST', '/auth/signup', { body: { shopName: 'Again', address: 'Somewhere', ownerName: 'X', phone: ownerPhone, password: 'blue-printer-42', acceptTerms: true } })).status, 409);
+  // The same name again gets the next free address.
+  const twin = await ok('POST', '/auth/signup', { body: { shopName: `Test Print ${run}`, address: 'Somewhere', ownerName: 'Twin', phone: phone(3), password: 'blue-printer-42', acceptTerms: true } });
+  assert.equal(twin.shop.slug, `${slug}-2`);
+  created.push((await prisma.shop.findUnique({ where: { slug: twin.shop.slug } })).id);
   assert.equal((await call('GET', `/shops/${slug}`)).status, 404, 'a pending shop must not be public');
   step(`sign-up ${slug}: pending, not public, address and phone checks work`);
 
@@ -182,9 +186,9 @@ try {
   step('suspend closes the live board with the reason, blocks login and the shop page; reactivate restores');
 
   // --- Rejection of another sign-up ---
-  const slug2 = `test-reject-${run}`;
+  const slug2 = `reject-me-${run}`;
   const phone2 = phone(5);
-  await ok('POST', '/auth/signup', { body: { shopName: 'Reject Me', slug: slug2, address: 'Somewhere far', ownerName: 'R', phone: phone2, password: 'blue-printer-42', acceptTerms: true } });
+  await ok('POST', '/auth/signup', { body: { shopName: `Reject Me ${run}`, address: 'Somewhere far', ownerName: 'R', phone: phone2, password: 'blue-printer-42', acceptTerms: true } });
   const s2 = await prisma.shop.findUnique({ where: { slug: slug2 } });
   created.push(s2.id);
   await ok('POST', `/admin/shops/${s2.id}/status`, { token: at, body: { action: 'reject', reason: 'Not a print shop' } });

@@ -21,6 +21,16 @@ export function slugify(name: string): string {
     .replace(/-+$/g, '');
 }
 
+/**
+ * Addresses to try for a new shop, best first: the name, then the name with -2, -3, ...
+ * A name that makes no usable address (too short, reserved, not in Latin letters) becomes "print-shop".
+ */
+export function slugCandidates(name: string, count = 20): string[] {
+  let base = slugify(name);
+  if (slugError(base)) base = 'print-shop';
+  return [base, ...Array.from({ length: count - 1 }, (_, i) => `${base.slice(0, 40 - String(i + 2).length - 1).replace(/-+$/, '')}-${i + 2}`)];
+}
+
 /** Plain-language problem with a slug, or null if it can be used. */
 export function slugError(slug: string): string | null {
   if (slug.length < 3) return 'Use at least 3 letters or digits.';

@@ -92,6 +92,15 @@ export const shopSettingsSchema = z
   .object({
     isOpen: z.boolean(),
     name: z.string().trim().min(2, 'Enter the shop name.').max(80),
+    /** The shop page address, /s/<slug>. Made from the name at sign-up; the owner can change it. */
+    slug: z
+      .string()
+      .trim()
+      .toLowerCase()
+      .superRefine((s, ctx) => {
+        const err = slugError(s);
+        if (err) ctx.addIssue({ code: z.ZodIssueCode.custom, message: err });
+      }),
     address: z.string().trim().max(160),
     phone: z.string().trim().regex(/^[0-9+\- ]{0,20}$/, 'Use digits for the phone number.'),
     /** Null removes the schedule: the switch alone decides. */
@@ -231,7 +240,6 @@ const newPassword = z.string().superRefine((p, ctx) => {
 export const signupSchema = z
   .object({
     shopName: z.string().trim().min(2, 'Enter the shop name.').max(80),
-    slug: z.string().trim().toLowerCase(),
     address: z.string().trim().min(3, 'Enter the shop address.').max(200),
     ownerName: personName,
     phone: mobile,
@@ -239,8 +247,6 @@ export const signupSchema = z
     acceptTerms: z.literal(true, { errorMap: () => ({ message: 'Accept the terms to sign up.' }) }),
   })
   .superRefine((v, ctx) => {
-    const err = slugError(v.slug);
-    if (err) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['slug'], message: err });
     if (v.password.includes(v.phone)) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['password'], message: 'Do not use your phone number in the password.' });
   });
 export type SignupInput = z.infer<typeof signupSchema>;
