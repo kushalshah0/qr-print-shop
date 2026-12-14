@@ -11,3 +11,4 @@ export * from './accounts';
 export * from './layouts';
 export * from './id-card';
 export * from './card-detect';
+export * from './mixed-colour';

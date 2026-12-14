@@ -1,5 +1,6 @@
 import type { ColorMode, Layout, PaperSize, Sides } from './enums';
 import { pricingLayout } from './layouts';
+import { splitColour } from './mixed-colour';
 import { countPagesInRange } from './page-range';
 
 /** All money is integer paisa (1 rupee = 100 paisa). Never floats. */
@@ -22,6 +23,8 @@ export interface FilePriceInput {
   sides: Sides;
   paperSize?: PaperSize;
   layout?: Layout;
+  /** Mixed colour: these pages in colour, the rest B/W (colorMode is then 'bw'). */
+  colorPages?: string | null;
 }
 
 export class PricingError extends Error {
@@ -54,6 +57,8 @@ export interface FilePrice {
   billablePages: number;
   ratePaisa: Paisa;
   pricePaisa: Paisa;
+  /** Mixed colour: pages charged at the colour rate. */
+  colourPages: number;
 }
 
 /** file price = pages in range × copies × rate(colour, sides) */
@@ -64,9 +69,17 @@ export function priceFile(rules: PriceRule[], input: FilePriceInput): FilePrice 
   const rule = findRule(rules, input);
   assertPaisa(rule.pricePerPagePaisa, 'Price per page');
   const billablePages = countPagesInRange(input.pageRange, input.pageCount);
+  if (input.colorPages) {
+    const colour = findRule(rules, { ...input, colorMode: 'color' });
+    assertPaisa(colour.pricePerPagePaisa, 'Price per page');
+    const colourPages = splitColour(input.pageRange, input.colorPages, input.pageCount, input.sides).colourPages.length;
+    const pricePaisa = (colourPages * colour.pricePerPagePaisa + (billablePages - colourPages) * rule.pricePerPagePaisa) * input.copies;
+    assertPaisa(pricePaisa, 'File price');
+    return { billablePages, ratePaisa: rule.pricePerPagePaisa, pricePaisa, colourPages };
+  }
   const pricePaisa = billablePages * input.copies * rule.pricePerPagePaisa;
   assertPaisa(pricePaisa, 'File price');
-  return { billablePages, ratePaisa: rule.pricePerPagePaisa, pricePaisa };
+  return { billablePages, ratePaisa: rule.pricePerPagePaisa, pricePaisa, colourPages: input.colorMode === 'color' ? billablePages : 0 };
 }
 
 export interface OrderTotal {

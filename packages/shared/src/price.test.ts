@@ -13,6 +13,7 @@ describe('priceFile', () => {
       billablePages: 12,
       ratePaisa: 200,
       pricePaisa: 2400,
+      colourPages: 0,
     });
     expect(priceFile(rules, { pageCount: 10, pageRange: '1-3', copies: 2, colorMode: 'color', sides: 'single' }).pricePaisa).toBe(6000);
   });

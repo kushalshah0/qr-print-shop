@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { fileKeys, notifyOrderChanged, OrderFile, PrismaClient, recalculateOrder, Storage, storageKeys } from '@qrprint/db';
-import { type CardInfo, MAX_FILE_BYTES } from '@qrprint/shared';
-import { countPdfPages, heicToJpeg, MESSAGES, pdfThumbnail, photoThumbnail, RejectFileError } from './inspect';
+import { type CardInfo, formatPageList, MAX_FILE_BYTES } from '@qrprint/shared';
+import { countPdfPages, detectColourPages, heicToJpeg, MESSAGES, pdfThumbnail, photoThumbnail, RejectFileError } from './inspect';
 import { buildIdSheet } from './id-sheet';
 import { buildSheet } from './sheet';
 import { sniffType } from './sniff';
@@ -42,13 +42,17 @@ export async function processFile({ db, storage, log }: Deps, fileId: string): P
     let thumb: Buffer | null;
     let thumbnailKey: string | null = null;
     let image: Buffer | null = null;
+    let detectedColorPages: string | null = null;
 
     switch (type) {
-      case 'pdf':
+      case 'pdf': {
         kind = 'pdf';
         pageCount = await countPdfPages(body);
         thumb = await pdfThumbnail(body);
+        const colour = pageCount > 1 ? await detectColourPages(body, pageCount) : null;
+        detectedColorPages = colour ? formatPageList(colour) : null;
         break;
+      }
       case 'jpeg':
       case 'png':
         kind = 'photo';
@@ -96,7 +100,15 @@ export async function processFile({ db, storage, log }: Deps, fileId: string): P
       const { count } = await tx.orderFile.updateMany({
         where: { id: file.id, status: 'processing', layout: file.layout, perPage: file.perPage },
         // A photo has no page range.
-        data: { kind, pageCount, printKey, thumbnailKey, status: 'processed', errorMessage: null, ...(kind === 'photo' ? { pageRange: null } : {}) },
+        data: {
+          kind,
+          pageCount,
+          printKey,
+          thumbnailKey,
+          status: 'processed',
+          errorMessage: null,
+          ...(kind === 'photo' ? { pageRange: null } : { detectedColorPages }),
+        },
       });
       if (count === 1) await recalculateOrder(tx, file.orderId);
       return count === 1;

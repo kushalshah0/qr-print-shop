@@ -248,6 +248,14 @@ model OrderFile {
   sides          Sides      @default(single)
   paperSize      PaperSize  @default(A4) @map("paper_size")
   pageRange      String?    @map("page_range")
+  // Mixed colour: the pages the customer wants in colour (the rest print B/W); null = one colour throughout.
+  colorPages     String?    @map("color_pages")
+  // Pages the worker found colour on, offered to the customer; "" when none, null when not checked.
+  detectedColorPages String? @map("detected_color_pages")
+  // A mixed file is printed in two parts: this row prints `printPages` (the B/W pages), and a part row
+  // (`partOf` = this id) prints the colour pages. Null `printPages` means the page range as chosen.
+  printPages     String?    @map("print_pages")
+  partOf         String?    @unique @map("part_of") @db.Uuid
   billablePages  Int        @default(0) @map("billable_pages")
   pricePaisa     Int        @default(0) @map("price_paisa")
   status         FileStatus @default(uploading)

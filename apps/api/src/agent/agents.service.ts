@@ -128,4 +128,21 @@ export class AgentsService {
     });
     return isAgentOnline(latest?.lastSeenAt);
   }
+
+  /**
+   * Can this shop print colour? "none" when it has PCs but no printer set to take colour (the
+   * customer isn't offered colour); "offline" when its colour printers' PCs are all offline. A shop
+   * with no PCs yet prints by hand, so colour is fine.
+   */
+  async colourPrinter(shopId: string): Promise<'ok' | 'offline' | 'none'> {
+    const agents = await this.prisma.db.agent.findMany({ where: { shopId, revokedAt: null, tokenHash: { not: null } } });
+    if (!agents.length) return 'ok';
+    const withColour = agents.filter((a) => {
+      const printers = (a.printers ?? []) as unknown as PrinterInfo[];
+      const roles = printerRoles(printers, (a.settings ?? {}) as Record<string, string>, (a.printerRoles ?? {}) as Record<string, unknown>);
+      return Object.values(roles).some((r) => r === 'color' || r === 'both');
+    });
+    if (!withColour.length) return 'none';
+    return withColour.some((a) => isAgentOnline(a.lastSeenAt)) ? 'ok' : 'offline';
+  }
 }

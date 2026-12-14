@@ -27,6 +27,7 @@ export class ShopsController {
       ...openState(shop),
       // "Customer sees 'shop is offline' before paying" when the shop PC is not connected.
       printerOnline: await this.agents.shopHasOnlineAgent(shop.id),
+      colourPrinter: await this.agents.colourPrinter(shop.id),
       prices: shop.priceRules.map((r) => ({
         colorMode: r.colorMode,
         sides: r.sides,

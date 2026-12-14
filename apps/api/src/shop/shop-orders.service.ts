@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { Order, OrderFile, Payment } from '@qrprint/db';
-import { BOARD_STATUSES, formatRupees, queueColumn, RejectPaymentInput } from '@qrprint/shared';
+import { BOARD_STATUSES, formatRupees, parsePageRange, queueColumn, RejectPaymentInput } from '@qrprint/shared';
 import { PrismaService } from '../infra/prisma.service';
 import { OrderTransitionsService } from '../orders/order-transitions.service';
 
@@ -29,7 +29,11 @@ export function queueItem(o: OrderWithParts) {
         id: f.id,
         name: f.originalName,
         kind: f.kind,
-        pages: f.billablePages,
+        // A part of a mixed colour file counts the pages it prints.
+        pages: f.printPages ? parsePageRange(f.printPages, f.pageCount ?? 1).length : f.billablePages,
+        /** Mixed colour: some pages colour, the rest B/W, printed as two stacks once released. */
+        mixed: !!f.colorPages,
+        split: !!f.printPages,
         copies: f.copies,
         colorMode: f.colorMode,
         sides: f.sides,

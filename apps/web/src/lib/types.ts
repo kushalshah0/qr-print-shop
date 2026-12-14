@@ -1,6 +1,8 @@
 import type { ColorMode, FileStatus, Layout, PaperSize, PaymentMethod, PaymentMode, PaymentStatus, Sides } from '@qrprint/shared/enums';
 import type { OrderStatus, QueueColumn } from '@qrprint/shared/order-state';
 
+export type ColourPrinter = 'ok' | 'offline' | 'none';
+
 export interface ShopView {
   slug: string;
   name: string;
@@ -9,6 +11,7 @@ export interface ShopView {
   /** Set when opening hours have the shop closed: the next opening in Kathmandu time. */
   nextOpening: { day: 'sun' | 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat'; time: string; today: boolean; tomorrow: boolean } | null;
   printerOnline: boolean;
+  colourPrinter: ColourPrinter;
   prices: { colorMode: ColorMode; sides: Sides; paperSize: string; layout: string; pricePerPagePaisa: number }[];
   minOrderPaisa: number;
   payment: { qrLabels: string[]; payAtCounter: boolean; payAtPickup: { limitPaisa: number } | null };
@@ -29,6 +32,10 @@ export interface OrderFileView {
   /** ID card copies: card or paper certificate. */
   doc: 'card' | 'paper' | null;
   pageRange: string | null;
+  /** Mixed colour: these pages in colour, the rest B/W. */
+  colorPages: string | null;
+  /** Pages the server found colour on ("" none, null not checked). */
+  detectedColorPages: string | null;
   billablePages: number;
   pricePaisa: number;
   error: string | null;
@@ -53,6 +60,8 @@ export interface OrderView {
   layoutPrices: { layout: Layout; colorMode: ColorMode; pricePerPagePaisa: number }[];
   /** Page prices by paper size (A4, and A3 or Legal if the shop offers them), while a draft. */
   pagePrices: { paperSize: PaperSize; colorMode: ColorMode; sides: Sides; pricePerPagePaisa: number }[];
+  /** "none": the shop's PCs have no colour printer, so colour isn't offered. "offline": its PC is off. */
+  colourPrinter: ColourPrinter;
   files: OrderFileView[];
 }
 
@@ -74,6 +83,9 @@ export interface QueueItem {
     name: string;
     kind: string | null;
     pages: number;
+    /** Mixed colour: some pages colour, the rest B/W; `split` once it is two print parts. */
+    mixed: boolean;
+    split: boolean;
     copies: number;
     colorMode: ColorMode;
     sides: Sides;

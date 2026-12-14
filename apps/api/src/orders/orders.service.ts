@@ -19,6 +19,7 @@ import {
   generatePickupCode,
   MAX_FILES_PER_ORDER,
   parsePageRange,
+  splitColour,
   RegisterFileInput,
   UpdateFileOptionsInput,
   UploadUrlInput,
@@ -29,6 +30,9 @@ import { QueueService } from '../infra/queue.service';
 import { StorageService } from '../infra/storage.service';
 import { OrderTransitionsService } from './order-transitions.service';
 import { ShopLimits } from '../common/shop-limits';
+import { AgentsService } from '../agent/agents.service';
+
+const NO_COLOUR = 'This shop has no colour printer right now. Choose B/W.';
 import { shopOpenNow } from '../shop/shop-settings.service';
 
 /** Orders whose pickup code must not be reused. */
@@ -42,7 +46,13 @@ export class OrdersService {
     private readonly queue: QueueService,
     private readonly limits: ShopLimits,
     private readonly transitions: OrderTransitionsService,
+    private readonly agents: AgentsService,
   ) {}
+
+  /** Colour needs a printer set up for it, once the shop has PCs. */
+  private async requireColour(shopId: string) {
+    if ((await this.agents.colourPrinter(shopId)) === 'none') throw new BadRequestException(NO_COLOUR);
+  }
 
   private get db() {
     return this.prisma.db;
@@ -120,6 +130,7 @@ export class OrdersService {
 
     const rules = await this.db.priceRule.findMany({ where: { shopId: order.shopId } });
     findRule(rules, { colorMode: input.colorMode, sides: 'single', paperSize: input.paperSize, layout: 'id_card' }); // throws if not offered
+    if (input.colorMode === 'color') await this.requireColour(order.shopId);
 
     const fileId = randomUUID();
     const frontKey = storageKeys.upload(order.id, fileId);
@@ -197,7 +208,16 @@ export class OrdersService {
       layout,
       perPage: input.perPage !== undefined ? input.perPage : layoutChanged ? defaultPerPage(layout) : file.perPage,
       pageRange: input.pageRange === undefined ? file.pageRange : input.pageRange?.trim() || null,
+      // Choosing B/W or Colour for every page ends mixed colour.
+      colorPages: input.colorPages !== undefined ? input.colorPages?.trim() || null : input.colorMode ? null : file.colorPages,
     };
+    if (next.colorPages) {
+      if (file.kind !== 'pdf' || (file.pageCount ?? 0) < 2 || next.layout !== 'fit') {
+        throw new BadRequestException('Mixed colour is for PDFs with more than one page.');
+      }
+      // The rest of the pages print B/W.
+      next.colorMode = 'bw';
+    }
     if (next.paperSize !== 'A4' && (next.layout === 'passport' || next.layout === 'n_up')) {
       throw new BadRequestException('Photo layouts print on A4. Choose A4, or print the photo on its own page.');
     }
@@ -214,6 +234,12 @@ export class OrdersService {
     const rules = await this.db.priceRule.findMany({ where: { shopId: order.shopId } });
     findRule(rules, next); // throws PricingError if the shop has no price for this combination
     if (file.pageCount != null) parsePageRange(next.pageRange, file.pageCount); // throws PageRangeError
+    // Checked when the customer picks colour, so a file chosen earlier can still change its copies.
+    if (input.colorMode === 'color' || input.colorPages?.trim()) await this.requireColour(order.shopId);
+    if (next.colorPages) {
+      findRule(rules, { ...next, colorMode: 'color' });
+      splitColour(next.pageRange, next.colorPages, file.pageCount!, next.sides); // throws PageRangeError
+    }
 
     // A new layout rebuilds a photo's page; a new paper size rebuilds an ID card copy's page.
     const rebuild =
@@ -221,6 +247,7 @@ export class OrdersService {
     // Write only what this request changed: concurrent taps on different options must not
     // overwrite each other with stale values.
     const changed = new Set(Object.keys(input).filter((k) => (input as Record<string, unknown>)[k] !== undefined));
+    if (next.colorPages !== file.colorPages) ['colorPages', 'colorMode'].forEach((k) => changed.add(k));
     if (rebuild && next.layout !== 'id_card') ['layout', 'perPage', 'sides'].forEach((k) => changed.add(k));
     const changes: Record<string, unknown> = Object.fromEntries(Object.entries(next).filter(([k]) => changed.has(k)));
     if (rebuild) changes.status = 'processing';
@@ -332,7 +359,7 @@ export class OrdersService {
     });
     if (!order) throw new NotFoundException('This order was not found. It may have expired.');
 
-    const files = await Promise.all(order.files.map((f) => this.fileView(f)));
+    const files = await Promise.all(order.files.filter((f) => !f.partOf).map((f) => this.fileView(f)));
 
     let queuePosition: number | null = null;
     if (order.status === 'queued' && order.releasedAt) {
@@ -361,7 +388,9 @@ export class OrdersService {
     let layoutPrices: { layout: Layout; colorMode: ColorMode; pricePerPagePaisa: number }[] = [];
     // Page prices by paper size, for the paper choice and the ID card copy screen.
     let pagePrices: { paperSize: PaperSize; colorMode: ColorMode; sides: Sides; pricePerPagePaisa: number }[] = [];
+    let colourPrinter: 'ok' | 'offline' | 'none' = 'ok';
     if (order.status === 'draft') {
+      colourPrinter = await this.agents.colourPrinter(order.shopId);
       const shop = await this.db.shop.findUniqueOrThrow({
         where: { id: order.shopId },
         select: {
@@ -397,6 +426,7 @@ export class OrdersService {
       qrLabels,
       layoutPrices,
       pagePrices,
+      colourPrinter,
       createdAt: order.createdAt,
       expiresAt: order.expiresAt,
       files,
@@ -419,6 +449,8 @@ export class OrdersService {
       perPage: f.perPage,
       doc: (f.cardInfo as unknown as CardInfo | null)?.doc ?? null,
       pageRange: f.pageRange,
+      colorPages: f.colorPages,
+      detectedColorPages: f.detectedColorPages,
       billablePages: f.billablePages,
       pricePaisa: f.pricePaisa,
       error: f.errorMessage,

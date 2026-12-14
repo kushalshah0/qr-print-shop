@@ -230,16 +230,21 @@ export function IdCardStep({ order, apply }: { order: OrderView; apply: (o: Orde
             <Segmented label={t.files.paper} value={paper} onChange={setPaper} options={papers.map((p) => ({ value: p, label: t.files.paperNames[p]! }))} />
           </>
         )}
-        <span className="text-small font-semibold text-graphite">{t.files.colour}</span>
-        <Segmented
-          label={t.files.colour}
-          value={colour}
-          onChange={setColour}
-          options={[
-            { value: 'bw' as const, label: t.shop.bw },
-            { value: 'color' as const, label: t.shop.colour },
-          ]}
-        />
+        {order.colourPrinter !== 'none' && (
+          <>
+            <span className="text-small font-semibold text-graphite">{t.files.colour}</span>
+            <Segmented
+              label={t.files.colour}
+              value={colour}
+              onChange={setColour}
+              options={[
+                { value: 'bw' as const, label: t.shop.bw },
+                { value: 'color' as const, label: t.shop.colour },
+              ]}
+            />
+            {colour === 'color' && order.colourPrinter === 'offline' && <p className="text-small text-graphite">{t.files.colourOffline}</p>}
+          </>
+        )}
       </div>
 
       {front && (

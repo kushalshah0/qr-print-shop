@@ -162,7 +162,7 @@ function FilesStep({ order, apply }: { order: OrderView; apply: (o: OrderView) =
 
       <ul className="mt-5 divide-y divide-hairline rounded-sheet border border-hairline bg-sheet">
         {files.map((f) => (
-          <FileRow key={f.id} file={f} layoutPrices={order.layoutPrices} pagePrices={order.pagePrices} onChange={(opts) => change(f.id, opts)} onRemove={() => remove(f.id)} />
+          <FileRow key={f.id} file={f} layoutPrices={order.layoutPrices} pagePrices={order.pagePrices} colourPrinter={order.colourPrinter} onChange={(opts) => change(f.id, opts)} onRemove={() => remove(f.id)} />
         ))}
         {uploads.map((u) => (
           <UploadingRow key={u.key} name={u.name} pct={u.pct} error={u.error} onDismiss={() => setUploads((x) => x.filter((y) => y.key !== u.key))} />

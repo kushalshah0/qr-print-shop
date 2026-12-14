@@ -159,6 +159,7 @@ To regenerate the icons after changing the drawing: `python3 agent/tools/make-ic
 - [x] Photo layouts: passport-photo sheet, two or four on a page
 - [x] ID card copy: front and back straightened onto one page, corners found on the phone
 - [x] A3 and Legal paper, priced by the shop; ID card copy with a live preview of the printed page
+- [x] Mixed colour: chosen (or detected) pages print on the colour printer, the rest B/W
 - [ ] Pilot on real shop PCs (Store submission sent, in certification)
 - [ ] Nepali translation
 - [ ] Payment gateway integrations (Khalti, eSewa, Fonepay)

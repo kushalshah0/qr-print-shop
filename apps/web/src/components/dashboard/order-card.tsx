@@ -161,7 +161,12 @@ export function OrderCard({
                     ? t.dashboard.idCardFileLine(f.doc, f.copies, f.colorMode === 'color' ? t.shop.colour : t.shop.bw)
                     : f.layout === 'passport' || f.layout === 'n_up'
                     ? t.dashboard.layoutFileLine(f.layout, f.perPage ?? 0, f.copies, f.colorMode === 'color' ? t.shop.colour : t.shop.bw)
-                    : t.dashboard.fileLine(f.pages, f.copies, f.colorMode === 'color' ? t.shop.colour : t.shop.bw, f.sides === 'double' ? t.shop.bothSides : t.shop.oneSide)}
+                    : t.dashboard.fileLine(
+                        f.pages,
+                        f.copies,
+                        f.mixed && !f.split ? t.dashboard.mixed : f.colorMode === 'color' ? t.shop.colour : t.shop.bw,
+                        f.sides === 'double' ? t.shop.bothSides : t.shop.oneSide,
+                      )}
                   {f.paperSize !== 'A4' && <strong className="text-toner">{t.dashboard.paperNote(f.paperSize)}</strong>}
                 </span>
               </div>
@@ -171,6 +176,7 @@ export function OrderCard({
             </li>
           ))}
         </ul>
+        {o.files.some((f) => f.mixed) && <p className="mt-1 text-small font-semibold text-toner">{t.dashboard.mixedNote}</p>}
 
         <div className="mt-3 flex flex-wrap gap-2">
           {o.column === 'check_payment' && (

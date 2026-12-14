@@ -70,6 +70,10 @@
     "./card-detect": {
       "types": "./dist/card-detect.d.ts",
       "default": "./dist/card-detect.js"
+    },
+    "./mixed-colour": {
+      "types": "./dist/mixed-colour.d.ts",
+      "default": "./dist/mixed-colour.js"
     }
   }
 }

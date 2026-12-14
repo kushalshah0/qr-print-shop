@@ -54,6 +54,8 @@ export const updateFileOptionsSchema = z
     pageRange: z.string().max(100).nullable(),
     paperSize: z.enum(PAPER_SIZES),
     layout: z.enum(LAYOUTS),
+    /** Mixed colour: these pages in colour, the rest B/W. Null goes back to one colour for every page. */
+    colorPages: z.string().max(200).nullable(),
     /** Photos on the page for passport (4, 8, 12, 25) and two-up/four-up (2, 4) layouts. */
     perPage: z.number().int().min(1).max(50).nullable(),
   })

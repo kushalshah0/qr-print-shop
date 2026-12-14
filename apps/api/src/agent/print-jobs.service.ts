@@ -1,5 +1,5 @@
 import { ConflictException, GoneException, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { Agent, fileKeys, notifyOrderChanged, Order, OrderFile, PrintEventKind } from '@qrprint/db';
+import { Agent, fileKeys, notifyOrderChanged, Order, OrderFile, Prisma, PrintEventKind } from '@qrprint/db';
 import {
   AgentJob,
   AgentStatusInput,
@@ -9,6 +9,7 @@ import {
   parsePageRange,
   pickPrinter,
   printerRoles,
+  splitColour,
   sumatraPrintSettings,
   type PrinterInfo,
   type PrinterSlot,
@@ -41,7 +42,8 @@ export function toAgentJob(f: FileWithOrder, printers: PrinterInfo[] = []): Agen
   // A photo with a layout prints the A4 page the worker built for it.
   const kind = f.kind === 'pdf' || printKey.endsWith('.pdf') ? 'pdf' : 'photo';
   const contentType = kind === 'pdf' ? 'application/pdf' : printKey.endsWith('.png') || f.declaredType === 'image/png' ? 'image/png' : 'image/jpeg';
-  const pages = kind === 'pdf' && f.pageRange && f.pageCount ? formatPageList(parsePageRange(f.pageRange, f.pageCount)) : null;
+  const pages =
+    kind !== 'pdf' ? null : f.printPages ? f.printPages : f.pageRange && f.pageCount ? formatPageList(parsePageRange(f.pageRange, f.pageCount)) : null;
   return {
     id: f.id,
     orderId: f.orderId,
@@ -123,8 +125,52 @@ export class PrintJobsService {
     return state.done;
   }
 
+  /**
+   * A mixed colour file prints in two parts: this row keeps the B/W pages, and a new part row
+   * (priced at 0, the parent carries the price) prints the colour pages on a colour printer.
+   */
+  private async splitMixed(shopId: string) {
+    const db = this.prisma.db;
+    const mixed = await db.orderFile.findMany({
+      where: { status: 'processed', colorPages: { not: null }, partOf: null, printPages: null, order: { shopId, status: { in: [...RELEASED] } } },
+    });
+    for (const f of mixed) {
+      const split = splitColour(f.pageRange, f.colorPages!, f.pageCount ?? 1, f.sides);
+      try {
+        await db.$transaction([
+          db.orderFile.create({
+            data: {
+              orderId: f.orderId,
+              originalName: `${f.originalName} (colour pages)`,
+              storageKey: f.storageKey,
+              printKey: f.printKey,
+              thumbnailKey: f.thumbnailKey,
+              declaredType: f.declaredType,
+              sizeBytes: f.sizeBytes,
+              kind: f.kind,
+              pageCount: f.pageCount,
+              copies: f.copies,
+              colorMode: 'color',
+              sides: f.sides,
+              paperSize: f.paperSize,
+              colorPages: f.colorPages,
+              printPages: formatPageList(split.colourPrint),
+              partOf: f.id,
+              status: 'processed',
+            },
+          }),
+          db.orderFile.update({ where: { id: f.id }, data: { printPages: formatPageList(split.bwPrint) } }),
+        ]);
+      } catch (err) {
+        // Another run split it first.
+        if (!(err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002')) throw err;
+      }
+    }
+  }
+
   private async dispatchNow(shopId: string) {
     const db = this.prisma.db;
+    await this.splitMixed(shopId);
     const files = await db.orderFile.findMany({
       where: { status: 'processed', order: { shopId, status: { in: [...RELEASED] } } },
       include: { order: true },
@@ -262,8 +308,14 @@ export class PrintJobsService {
   private async deleteStoredFile(file: OrderFile) {
     const keys = fileKeys(file);
     try {
+      // The two parts of a mixed colour file share the upload: delete it once both have printed.
+      const parentId = file.partOf ?? file.id;
+      const parts = file.colorPages
+        ? await this.prisma.db.orderFile.findMany({ where: { OR: [{ id: parentId }, { partOf: parentId }] }, select: { id: true, status: true } })
+        : [{ id: file.id, status: 'done' }];
+      if (parts.some((p) => p.status !== 'done')) return;
       await this.storage.deleteMany(keys);
-      await this.prisma.db.orderFile.update({ where: { id: file.id }, data: { filesDeletedAt: new Date() } });
+      await this.prisma.db.orderFile.updateMany({ where: { id: { in: parts.map((p) => p.id) } }, data: { filesDeletedAt: new Date() } });
     } catch (err) {
       // The nightly cleanup and the bucket's 24-hour rule catch anything missed here.
       this.logger.warn(`Could not delete files of ${file.id}: ${String(err)}`);

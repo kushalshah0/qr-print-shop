@@ -31,6 +31,7 @@ export async function recalculateOrder(db: Tx, orderId: string): Promise<number>
         sides: file.sides,
         paperSize: file.paperSize,
         layout: file.layout,
+        colorPages: file.colorPages,
       });
       billablePages = price.billablePages;
       pricePaisa = price.pricePaisa;

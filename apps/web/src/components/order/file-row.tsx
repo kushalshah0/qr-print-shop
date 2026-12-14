@@ -1,6 +1,7 @@
 'use client';
 
 import { N_UP_COUNTS, PASSPORT_COUNTS } from '@qrprint/shared/layouts';
+import { splitColour } from '@qrprint/shared/mixed-colour';
 import { formatRupees } from '@qrprint/shared/price';
 import { useEffect, useRef, useState } from 'react';
 import { t } from '@/i18n';
@@ -15,6 +16,7 @@ export interface FileOptions {
   layout?: 'fit' | 'passport' | 'n_up';
   paperSize?: 'A4' | 'A3' | 'Legal';
   perPage?: number | null;
+  colorPages?: string | null;
 }
 
 function Thumb({ file }: { file: Pick<OrderFileView, 'thumbnailUrl' | 'kind'> | null }) {
@@ -65,12 +67,14 @@ export function FileRow({
   file,
   layoutPrices = [],
   pagePrices = [],
+  colourPrinter = 'ok',
   onChange,
   onRemove,
 }: {
   file: OrderFileView;
   layoutPrices?: OrderView['layoutPrices'];
   pagePrices?: OrderView['pagePrices'];
+  colourPrinter?: OrderView['colourPrinter'];
   onChange: (opts: FileOptions) => Promise<string | null>;
   onRemove: () => void;
 }) {
@@ -79,11 +83,15 @@ export function FileRow({
   const [range, setRange] = useState(file.pageRange ?? '');
   const [rangeError, setRangeError] = useState<string | null>(null);
   const [optError, setOptError] = useState<string | null>(null);
+  const [colourOpen, setColourOpen] = useState(false);
+  const [colourPages, setColourPages] = useState(file.colorPages ?? '');
+  const [colourError, setColourError] = useState<string | null>(null);
   const copiesTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Server is the source of truth once it answers.
   useEffect(() => setCopies(file.copies), [file.copies]);
   useEffect(() => setRange(file.pageRange ?? ''), [file.pageRange]);
+  useEffect(() => setColourPages(file.colorPages ?? ''), [file.colorPages]);
 
   const ready = file.status === 'processed';
   const rejected = file.status === 'rejected';
@@ -103,6 +111,38 @@ export function FileRow({
   ];
   const layout = file.layout === 'id_card' ? 'fit' : file.layout;
   const passportRate = passportPrices.find((p) => p.colorMode === file.colorMode)?.pricePerPagePaisa;
+  // Mixed colour: a PDF of more than one page, printed as is.
+  const canMix = isPdf && (file.pageCount ?? 0) > 1 && layout === 'fit' && colourPrinter !== 'none';
+  const mixed = !!file.colorPages;
+  const colourValue = mixed || colourOpen ? ('mixed' as const) : file.colorMode;
+  const detected = file.detectedColorPages || null;
+  let mixedSplit: { colour: number; bw: number } | null = null;
+  if (mixed && file.pageCount) {
+    try {
+      const split = splitColour(file.pageRange, file.colorPages!, file.pageCount, file.sides);
+      mixedSplit = { colour: split.colourPages.length, bw: file.billablePages - split.colourPages.length };
+    } catch {
+      // The server's error is shown instead.
+    }
+  }
+
+  function chooseColour(next: 'bw' | 'color' | 'mixed') {
+    if (next !== 'mixed') {
+      setColourOpen(false);
+      return set({ colorMode: next });
+    }
+    // Start from the pages the server found; otherwise the customer types them.
+    if (detected) return set({ colorPages: detected });
+    setColourError(null);
+    setColourOpen(true);
+  }
+
+  async function applyColourPages(e: React.FormEvent) {
+    e.preventDefault();
+    const err = await onChange({ colorPages: colourPages.trim() || null });
+    setColourError(err);
+    if (!err) setColourOpen(false);
+  }
 
   function chooseLayout(next: 'fit' | 'passport' | 'n_up') {
     // Layouts print on A4; passport sheets come in the colours the shop prices them in.
@@ -153,6 +193,7 @@ export function FileRow({
             <p className="mt-1 text-small text-graphite">
               {isIdCard ? t.idCard.line(file.doc, file.paperSize) : isPdf ? t.files.pages(file.pageCount ?? 0) : photoLine}
               {isPdf && file.pageRange ? ` · ${t.files.pageRange.toLowerCase()} ${file.pageRange}` : ''}
+              {mixedSplit ? ` · ${t.files.mixedPrice(mixedSplit.colour, mixedSplit.bw)}` : ''}
             </p>
           )}
           {rejected && (
@@ -211,15 +252,67 @@ export function FileRow({
             </div>
           </div>
           <div className="grid gap-2">
-            <Segmented
-              label={t.files.colour}
-              value={file.colorMode}
-              onChange={(colorMode) => set({ colorMode })}
-              options={[
-                { value: 'bw' as const, label: t.shop.bw },
-                { value: 'color' as const, label: t.shop.colour },
-              ].filter((o) => layout !== 'passport' || passportColours.has(o.value))}
-            />
+            {colourPrinter !== 'none' && (
+              <Segmented
+                label={t.files.colour}
+                value={colourValue}
+                onChange={chooseColour}
+                options={[
+                  { value: 'bw' as const, label: t.shop.bw },
+                  { value: 'color' as const, label: t.shop.colour },
+                  ...(canMix ? [{ value: 'mixed' as const, label: t.files.mixed }] : []),
+                ].filter((o) => layout !== 'passport' || o.value === 'mixed' || passportColours.has(o.value))}
+              />
+            )}
+            {canMix && !mixed && !colourOpen && file.colorMode === 'bw' && detected && (
+              <div className="flex flex-wrap items-center justify-between gap-x-3 rounded-sheet bg-paper px-3 py-2 text-small">
+                <span>{t.files.detected(detected)}</span>
+                <button className="min-h-11 font-semibold text-cyan-ink underline-offset-4 hover:underline" onClick={() => set({ colorPages: detected })}>
+                  {t.files.useDetected}
+                </button>
+              </div>
+            )}
+            {(mixed || colourOpen) &&
+              (colourOpen ? (
+                <form onSubmit={applyColourPages} className="grid gap-2">
+                  <label htmlFor={`colour-${file.id}`} className="text-small font-semibold text-graphite">
+                    {t.files.colourPages}
+                  </label>
+                  <div className="flex gap-2">
+                    <input
+                      id={`colour-${file.id}`}
+                      value={colourPages}
+                      onChange={(e) => setColourPages(e.target.value)}
+                      inputMode="numeric"
+                      placeholder={t.files.colourPagesHint}
+                      autoFocus
+                      aria-describedby={colourError ? `colour-err-${file.id}` : undefined}
+                      className="figures min-h-11 min-w-0 flex-1 rounded-sheet border border-hairline bg-sheet px-3 text-lead"
+                    />
+                    <button type="submit" className="min-h-11 rounded-sheet bg-toner px-4 text-small font-semibold text-white">
+                      {t.files.applyPages}
+                    </button>
+                  </div>
+                  {colourError && (
+                    <div id={`colour-err-${file.id}`}>
+                      <ErrorNote>{colourError}</ErrorNote>
+                    </div>
+                  )}
+                </form>
+              ) : (
+                <div className="grid gap-1">
+                  <div className="flex items-center justify-between">
+                    <span className="text-small text-graphite">
+                      <span className="font-semibold">{t.files.colourPages}:</span> {file.colorPages?.replace(/,\s*/g, ', ')}
+                    </span>
+                    <button className="min-h-11 text-small font-semibold text-cyan-ink underline-offset-4 hover:underline" onClick={() => setColourOpen(true)}>
+                      {t.files.changeColourPages}
+                    </button>
+                  </div>
+                  <p className="text-small text-graphite">{t.files.mixedNote}</p>
+                </div>
+              ))}
+            {colourPrinter === 'offline' && (mixed || file.colorMode === 'color') && <p className="text-small text-graphite">{t.files.colourOffline}</p>}
             {papers.length > 1 && (layout === 'fit' || isIdCard) && (
               <Segmented
                 label={t.files.paper}
