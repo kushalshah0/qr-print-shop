@@ -264,6 +264,8 @@ export const en = {
   },
   dashboard: {
     loginTitle: 'Shop login',
+    loginIntro: "Log in to see your shop's orders.",
+    loginCustomer: 'Here to print? Scan the QR code at the shop counter.',
     phone: 'Phone number',
     password: 'Password',
     logIn: 'Log in',

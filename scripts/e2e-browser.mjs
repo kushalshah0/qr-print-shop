@@ -107,7 +107,7 @@ if (FAKE_AGENT) {
 
 // Shop logs in.
 await s.goto(`${WEB}/dashboard`);
-await s.waitForURL('**/dashboard/login');
+await s.waitForURL('**/login');
 await s.getByLabel('Phone number').fill('9800000000');
 await s.getByLabel('Password').fill('print1234');
 await s.getByRole('button', { name: 'Log in' }).click();
@@ -206,7 +206,7 @@ ok('handed over');
 
 // Phone layout of the dashboard.
 const sp = await phone.newPage();
-await sp.goto(`${WEB}/dashboard/login`);
+await sp.goto(`${WEB}/login`);
 await sp.getByLabel('Phone number').fill('9800000000');
 await sp.getByLabel('Password').fill('print1234');
 await sp.getByRole('button', { name: 'Log in' }).click();

@@ -54,7 +54,7 @@ async function setPassport(colour) {
 }
 
 // 1. Owner sets a colour passport sheet price.
-await page.goto(`${WEB}/dashboard/login`);
+await page.goto(`${WEB}/login`);
 await page.getByLabel('Phone number').fill('9800000000');
 await page.getByLabel('Password').fill('print1234');
 await page.getByRole('button', { name: 'Log in' }).click();

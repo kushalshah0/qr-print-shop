@@ -13,6 +13,8 @@ const config: NextConfig = {
   serverExternalPackages: ['@sentry/node'],
   // Loaded by @sentry/node at runtime, so file tracing misses it.
   outputFileTracingIncludes: { '/*': ['../../node_modules/@sentry/server-runtime-injection/**/*'] },
+  // The shop login moved from /dashboard/login; old bookmarks still work.
+  redirects: async () => [{ source: '/dashboard/login', destination: '/login', permanent: true }],
 };
 
 export default config;
