@@ -7,6 +7,7 @@ import { adminApi, setAdminSession, type AdminSession } from '@/lib/admin-sessio
 import { Button, ErrorNote } from '../ui';
 import { Card, errorText, field, labelCls } from './common';
 import { AdminShell } from './shell';
+import { PasswordInput } from '@/components/password-input';
 
 export function AdminAccount() {
   return <AdminShell title="Your account">{(s) => <PasswordForm session={s} />}</AdminShell>;
@@ -48,8 +49,7 @@ function PasswordForm({ session }: { session: AdminSession }) {
   const input = (key: keyof typeof v, label: string, autoComplete: string) => (
     <label className="grid gap-1">
       <span className={labelCls}>{label}</span>
-      <input
-        type="password"
+      <PasswordInput
         required
         autoComplete={autoComplete}
         value={v[key]}

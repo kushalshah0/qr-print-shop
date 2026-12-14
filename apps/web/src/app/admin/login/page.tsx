@@ -6,6 +6,7 @@ import { Button, ErrorNote, InkStrip, Spinner } from '@/components/ui';
 import { t } from '@/i18n';
 import { api, ApiError } from '@/lib/api';
 import { setAdminSession, takeAdminSignedOutReason, type AdminSession } from '@/lib/admin-session';
+import { PasswordInput } from '@/components/password-input';
 
 const field = 'min-h-12 rounded-sheet border border-hairline bg-sheet px-3 text-base focus-visible:border-cyan-ink';
 
@@ -49,7 +50,7 @@ export default function AdminLoginPage() {
         </label>
         <label className="grid gap-1.5">
           <span className="text-small font-semibold text-graphite">Password</span>
-          <input name="password" type="password" autoComplete="current-password" required className={field} />
+          <PasswordInput name="password" autoComplete="current-password" required className={field} />
         </label>
         {error && <ErrorNote>{error}</ErrorNote>}
         <Button type="submit" busy={busy}>
