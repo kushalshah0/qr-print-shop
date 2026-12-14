@@ -1,5 +1,6 @@
 import { InkStrip } from '@/components/ui';
 import { t } from '@/i18n';
+import { ThemeToggle } from './theme-toggle';
 
 type Policy = { title: string; intro: string; sections: readonly { heading: string; body: readonly string[] }[] };
 
@@ -31,11 +32,13 @@ export function PolicyPage({ policy, other }: { policy: Policy; other: { href: s
 }
 
 /** The two links under customer screens. */
-export function PolicyLinks() {
+/** `mb-28` by default: clears the bottom bar on the customer screens. */
+export function PolicyLinks({ className = 'mb-28', theme = true }: { className?: string; theme?: boolean }) {
   return (
-    <nav aria-label="Policies" className="mt-6 mb-28 flex gap-5 border-t border-hairline pt-2 text-small text-graphite">
+    <nav aria-label="Policies" className={`mt-6 ${className} flex gap-5 border-t border-hairline pt-2 text-small text-graphite`}>
       <a href="/privacy" className="inline-flex min-h-11 items-center underline-offset-4 hover:underline">{t.policy.privacyLink}</a>
       <a href="/terms" className="inline-flex min-h-11 items-center underline-offset-4 hover:underline">{t.policy.termsLink}</a>
+      {theme && <ThemeToggle className="ml-auto" />}
     </nav>
   );
 }

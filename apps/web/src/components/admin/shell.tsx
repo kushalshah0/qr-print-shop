@@ -5,6 +5,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
 import { clearAdminSession, getAdminSession, type AdminSession } from '@/lib/admin-session';
 import { InkStrip } from '../ui';
+import { ThemeToggle } from '../theme-toggle';
 
 const NAV = [
   { href: '/admin', label: 'Overview' },
@@ -34,7 +35,7 @@ export function AdminShell({ title, actions, children }: { title: string; action
   const locked = session.admin.mustChangePassword;
   return (
     <div className="min-h-dvh">
-      <header className="border-b border-hairline bg-toner text-white">
+      <header className="night border-b border-hairline bg-toner text-white">
         <div className="mx-auto flex max-w-[1200px] flex-wrap items-center gap-x-6 gap-y-1 px-4 py-2">
           <Link href="/admin" className="flex min-h-11 items-center gap-3 font-display font-semibold">
             <InkStrip />
@@ -53,6 +54,7 @@ export function AdminShell({ title, actions, children }: { title: string; action
             </nav>
           )}
           <div className="ml-auto flex items-center gap-4 text-small">
+            <ThemeToggle className="text-white/75 hover:text-white" />
             <Link href="/admin/account" className="flex min-h-11 items-center text-white/75 hover:text-white">
               {session.admin.name || session.admin.email}
             </Link>
