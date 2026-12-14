@@ -8,7 +8,8 @@ import { api, ApiError } from '@/lib/api';
 import type { OrderView } from '@/lib/types';
 import { useOrder } from '@/lib/use-order';
 import { PolicyLinks } from '@/components/policy-page';
-import { ACCEPT, forgetOrder, precheck, takeFiles, uploadFile } from '@/lib/uploads';
+import { ThemeToggle } from '@/components/theme-toggle';
+import { ACCEPT, forgetOrder, precheck, recentOrders, rememberOrder, takeFiles, uploadFile } from '@/lib/uploads';
 import { BottomBar, Button, ErrorNote, InkStrip, Spinner } from '../ui';
 import { FileOptions, FileRow, UploadingRow } from './file-row';
 import { IdCardStep } from './id-card-step';
@@ -28,7 +29,9 @@ export function OrderScreen({ slug, orderId, step }: { slug: string; orderId: st
   const { order, apply, gone, error, live } = useOrder(orderId);
 
   useEffect(() => {
-    if (order && (order.status === 'completed' || order.status === 'expired')) forgetOrder(slug);
+    if (!order) return;
+    if (order.status === 'completed' || order.status === 'expired') forgetOrder(slug, order.id);
+    else if (!recentOrders(slug).some((o) => o.id === order.id)) rememberOrder(slug, order);
   }, [order, slug]);
 
   if (gone) {
@@ -68,15 +71,19 @@ export function OrderScreen({ slug, orderId, step }: { slug: string; orderId: st
   return <StatusStep order={order} banner={offline} />;
 }
 
-function Shell({ slug, shopName, children }: { slug: string; shopName?: string; children: React.ReactNode }) {
+/** Privacy and terms links only on the last screen, the pickup slip (`footer`). */
+function Shell({ slug, shopName, footer = false, children }: { slug: string; shopName?: string; footer?: boolean; children: React.ReactNode }) {
   return (
-    <main className="mx-auto max-w-xl px-4 pt-6">
-      <a href={`/s/${slug}`} className="inline-flex min-h-11 items-center gap-3 text-small font-semibold text-graphite">
-        <InkStrip />
-        {shopName ?? t.files.back}
-      </a>
+    <main className={`mx-auto max-w-xl px-4 pt-6 md:pt-12 ${footer ? '' : 'pb-28'}`}>
+      <div className="flex items-center justify-between gap-3">
+        <a href={`/s/${slug}`} className="inline-flex min-h-11 min-w-0 items-center gap-3 text-small font-semibold text-graphite">
+          <InkStrip className="flex-none" />
+          <span className="truncate">{shopName ?? t.files.back}</span>
+        </a>
+        <ThemeToggle />
+      </div>
       {children}
-      <PolicyLinks />
+      {footer && <PolicyLinks className="mb-10" theme={false} />}
     </main>
   );
 }
@@ -323,7 +330,7 @@ function QrPay({ order, apply, banner }: { order: OrderView; apply: (o: OrderVie
         {qr && (
           <figure>
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={qr.imageUrl} alt={`${order.shop.name} ${qr.label} payment QR`} className="mx-auto aspect-square w-full max-w-[280px]" />
+            <img src={qr.imageUrl} alt={`${order.shop.name} ${qr.label} payment QR`} className="mx-auto aspect-square w-full max-w-[280px] bg-[#fff]" />
             <figcaption className="mt-2 text-center text-small font-semibold text-graphite">{qr.label}</figcaption>
           </figure>
         )}
@@ -369,33 +376,46 @@ function StatusStep({ order, banner }: { order: OrderView; banner: React.ReactNo
   }, [order.pickupCode, label]);
 
   return (
-    <Shell slug={order.shop.slug} shopName={order.shop.name}>
+    <Shell slug={order.shop.slug} shopName={order.shop.name} footer>
       <div className="mt-2">{banner}</div>
-      <PickupSlip orderId={order.id} code={order.pickupCode} tone={tone} label={label}>
+      <PickupSlip
+        orderId={order.id}
+        code={order.pickupCode}
+        tone={tone}
+        label={label}
+        badge={
+          <span
+            className={`rounded-full border px-3 py-0.5 text-small font-semibold ${order.paymentStatus === 'paid' ? 'border-cyan-ink/40 text-cyan-ink' : 'border-hairline text-graphite'}`}
+          >
+            {paidLabel}
+          </span>
+        }
+      >
         {order.status === 'payment_claimed' && <p className="mt-1 text-small text-graphite">{t.pay.screenshotNote}</p>}
         {order.status === 'ready' && <p className="mt-1 text-small text-graphite">{t.status.sayCode}</p>}
         <Progress order={order} />
+        <div className="slip-tear my-5" />
+        <p className="figures text-base">{t.status.summary(pages, colour, order.totalPaisa)}</p>
       </PickupSlip>
 
       {order.customerMessage && <ErrorNote className="mt-4 text-base">{order.customerMessage}</ErrorNote>}
 
-      <p className="figures mt-5 flex flex-wrap items-center gap-x-3 text-base">
-        <span>{t.status.summary(pages, colour, order.totalPaisa)}</span>
-        <span className={`font-body text-small font-semibold ${order.paymentStatus === 'paid' ? 'text-cyan-ink' : 'text-graphite'}`}>{paidLabel}</span>
-      </p>
 
       {atPickup && order.status === 'ready' && order.paymentStatus === 'unpaid' && (
         <div className="mt-5 rounded-sheet border border-hairline bg-sheet p-4">
           <p className="font-semibold">{t.status.payOnPickup(order.totalPaisa)}</p>
           {order.qrCodes[0] && (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={order.qrCodes[0].imageUrl} alt={`${order.shop.name} ${order.qrCodes[0].label} payment QR`} className="mx-auto mt-3 aspect-square w-full max-w-[220px]" />
+            <img src={order.qrCodes[0].imageUrl} alt={`${order.shop.name} ${order.qrCodes[0].label} payment QR`} className="mx-auto mt-3 aspect-square w-full max-w-[220px] bg-[#fff]" />
           )}
         </div>
       )}
 
       {order.status === 'completed' || order.status === 'expired' ? (
-        <a href={`/s/${order.shop.slug}`} className="mt-6 inline-flex min-h-11 items-center font-semibold text-cyan-ink underline-offset-4 hover:underline">
+        <a
+          href={`/s/${order.shop.slug}`}
+          className="mt-6 inline-flex min-h-12 w-full items-center justify-center rounded-sheet border border-hairline bg-sheet px-5 font-semibold text-toner hover:border-graphite"
+        >
           {t.status.newOrder}
         </a>
       ) : (

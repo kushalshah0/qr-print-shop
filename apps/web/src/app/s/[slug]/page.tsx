@@ -1,8 +1,8 @@
 import type { Metadata } from 'next';
 import { formatRupees } from '@qrprint/shared/price';
 import { InkStrip } from '@/components/ui';
-import { PolicyLinks } from '@/components/policy-page';
-import { StartUpload } from '@/components/start-upload';
+import { ThemeToggle } from '@/components/theme-toggle';
+import { RecentOrders, StartUpload } from '@/components/start-upload';
 import { t } from '@/i18n';
 import { serverApiOrigin } from '@/lib/api';
 import type { ShopView } from '@/lib/types';
@@ -57,90 +57,109 @@ export default async function ShopPage({ params }: { params: Promise<{ slug: str
     .filter((x): x is { c: 'bw' | 'color'; p: number } => x.p != null);
 
   return (
-    <main className="mx-auto max-w-xl px-4 pt-8">
-      <header>
+    <main className="mx-auto max-w-xl px-4 pb-28 pt-6 md:max-w-5xl md:px-6 md:pb-12 md:pt-10">
+      <div className="flex items-center justify-between">
         <InkStrip />
-        <h1 className="mt-5 font-display text-title font-semibold">{shop.name}</h1>
-        {shop.address && <p className="mt-1 text-small text-graphite">{shop.address}</p>}
-        <p className="mt-3 flex items-center gap-2 text-small font-semibold">
-          <span aria-hidden className={`h-2.5 w-2.5 rounded-full ${shop.isOpen ? 'bg-cyan-ink' : 'bg-graphite'}`} />
-          <span className={shop.isOpen ? 'text-cyan-ink' : 'text-graphite'}>{shop.isOpen ? t.shop.open : t.shop.closed}</span>
-        </p>
-      </header>
+        <ThemeToggle />
+      </div>
+      <div className="mt-4 grid gap-8 md:grid-cols-[minmax(0,1fr)_minmax(0,26rem)] md:gap-x-14">
+        <header className="md:col-start-1 md:row-start-1">
+          <h1 className="font-display text-title font-semibold">{shop.name}</h1>
+          {shop.address && <p className="mt-1 text-graphite">{shop.address}</p>}
+          <p
+            className={`mt-4 inline-flex items-center gap-2 rounded-full border px-3 py-1 text-small font-semibold ${
+              shop.isOpen ? 'border-cyan-ink/40 text-cyan-ink' : 'border-hairline text-graphite'
+            }`}
+          >
+            <span aria-hidden className={`h-2 w-2 rounded-full ${shop.isOpen ? 'bg-cyan-ink' : 'bg-graphite'}`} />
+            {shop.isOpen ? t.shop.open : t.shop.closed}
+          </p>
+          <RecentOrders slug={shop.slug} />
+        </header>
 
-      <section aria-labelledby="prices" className="mt-8 rounded-sheet border border-hairline bg-sheet">
-        <h2 id="prices" className="px-4 pt-4 text-small font-semibold text-graphite">
-          {t.shop.pricesTitle}
-        </h2>
-        <table className="mt-2 w-full text-left">
-          <thead>
-            <tr className="text-small text-graphite">
-              <th scope="col" className="w-1/3 px-4 pb-2 font-normal">
-                <span className="sr-only">Colour</span>
-              </th>
-              <th scope="col" className="px-4 pb-2 font-normal">{t.shop.oneSide}</th>
-              <th scope="col" className="px-4 pb-2 font-normal">{t.shop.bothSides}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {(['bw', 'color'] as const).map((c) => (
-              <tr key={c} className="border-t border-hairline">
-                <th scope="row" className="px-4 py-3 font-semibold">{c === 'bw' ? t.shop.bw : t.shop.colour}</th>
-                {(['single', 'double'] as const).map((s) => {
-                  const r = rate(c, s);
-                  return (
-                    <td key={s} className="figures px-4 py-3 text-lead">
-                      {r == null ? <span className="text-graphite">–</span> : formatRupees(r)}
-                    </td>
-                  );
-                })}
+        <section aria-labelledby="prices" className="rounded-sheet border border-hairline bg-sheet md:col-start-2 md:row-span-2 md:row-start-1 md:self-start">
+          <h2 id="prices" className="px-4 pt-4 text-small font-semibold text-graphite">
+            {t.shop.pricesTitle}
+          </h2>
+          <table className="mt-2 w-full text-left">
+            <thead>
+              <tr className="text-small text-graphite">
+                <th scope="col" className="w-1/3 px-4 pb-2 font-normal">
+                  <span className="sr-only">Colour</span>
+                </th>
+                <th scope="col" className="px-4 pb-2 font-normal">{t.shop.oneSide}</th>
+                <th scope="col" className="px-4 pb-2 font-normal">{t.shop.bothSides}</th>
               </tr>
+            </thead>
+            <tbody>
+              {(['bw', 'color'] as const).map((c) => (
+                <tr key={c} className="border-t border-hairline">
+                  <th scope="row" className="px-4 py-3 font-semibold">{c === 'bw' ? t.shop.bw : t.shop.colour}</th>
+                  {(['single', 'double'] as const).map((s) => {
+                    const r = rate(c, s);
+                    return (
+                      <td key={s} className="figures px-4 py-3 text-lead">
+                        {r == null ? <span className="text-graphite">–</span> : formatRupees(r)}
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {sizes.map((x) => (
+            <p key={x.size} className="border-t border-hairline px-4 py-3 text-small">
+              <span className="font-semibold">{t.shop.sizePrices(x.size)}:</span> <span className="text-graphite">{x.parts.join(', ')}</span>
+            </p>
+          ))}
+          {passport.length > 0 && (
+            <p className="border-t border-hairline px-4 py-3 text-small">
+              <span className="font-semibold">{t.shop.passportPrices}:</span>{' '}
+              <span className="text-graphite">
+                {t.shop.passportPerSheet(passport.map((x) => `${formatRupees(x.p)} ${x.c === 'bw' ? t.shop.bw : t.shop.colour.toLowerCase()}`).join(', '))}
+              </span>
+            </p>
+          )}
+          {idCard.length > 0 && (
+            <p className="border-t border-hairline px-4 py-3 text-small">
+              <span className="font-semibold">{t.shop.idCardPrices}:</span>{' '}
+              <span className="text-graphite">{t.shop.idCardPerSheet(idCard.map((x) => `${formatRupees(x.p)} ${x.c === 'bw' ? t.shop.bw : t.shop.colour.toLowerCase()}`).join(', '))}</span>
+            </p>
+          )}
+          <p className="border-t border-hairline px-4 py-3 text-small text-graphite">{t.shop.minOrder(shop.minOrderPaisa)}</p>
+        </section>
+
+        <div className="md:col-start-1 md:row-start-2">
+          <h2 className="sr-only">{t.shop.how}</h2>
+          <ol className="grid gap-3">
+            {t.shop.steps.map((step, i) => (
+              <li key={step} className="flex items-center gap-3">
+                <span className="figures flex h-7 w-7 flex-none items-center justify-center rounded-full bg-sheet font-semibold text-magenta-ink ring-1 ring-hairline">{i + 1}</span>
+                {step}
+              </li>
             ))}
-          </tbody>
-        </table>
-        {sizes.map((x) => (
-          <p key={x.size} className="border-t border-hairline px-4 py-3 text-small">
-            <span className="font-semibold">{t.shop.sizePrices(x.size)}:</span> <span className="text-graphite">{x.parts.join(', ')}</span>
+          </ol>
+          <p className="mt-5 text-small text-graphite">
+            {t.shop.privacy}{' '}
+            <a href="/privacy" className="font-semibold text-cyan-ink underline underline-offset-4">
+              {t.shop.privacyLink}
+            </a>
           </p>
-        ))}
-        {passport.length > 0 && (
-          <p className="border-t border-hairline px-4 py-3 text-small">
-            <span className="font-semibold">{t.shop.passportPrices}:</span>{' '}
-            <span className="text-graphite">
-              {t.shop.passportPerSheet(passport.map((x) => `${formatRupees(x.p)} ${x.c === 'bw' ? t.shop.bw : t.shop.colour.toLowerCase()}`).join(', '))}
-            </span>
-          </p>
-        )}
-        {idCard.length > 0 && (
-          <p className="border-t border-hairline px-4 py-3 text-small">
-            <span className="font-semibold">{t.shop.idCardPrices}:</span>{' '}
-            <span className="text-graphite">{t.shop.idCardPerSheet(idCard.map((x) => `${formatRupees(x.p)} ${x.c === 'bw' ? t.shop.bw : t.shop.colour.toLowerCase()}`).join(', '))}</span>
-          </p>
-        )}
-        <p className="border-t border-hairline px-4 py-3 text-small text-graphite">{t.shop.minOrder(shop.minOrderPaisa)}</p>
-      </section>
+          {!shop.isOpen && (
+            <p className="mt-4 text-small text-graphite">
+              {shop.nextOpening ? t.shop.opensAt(t.shop.when(shop.nextOpening, t.settings.hours.days[shop.nextOpening.day])) : t.shop.closedNote}
+            </p>
+          )}
+          {shop.isOpen && !shop.printerOnline && (
+            <p className="mt-4 flex items-start gap-2 text-small text-graphite">
+              <span aria-hidden className="mt-1.5 h-2 w-2 flex-none rounded-full bg-yellow-ink" />
+              {t.shop.printerOffline}
+            </p>
+          )}
 
-      <p className="mt-6 text-base">{t.shop.how}</p>
-      <p className="mt-2 text-small text-graphite">
-        {t.shop.privacy}{' '}
-        <a href="/privacy" className="font-semibold text-cyan-ink underline underline-offset-4">
-          {t.shop.privacyLink}
-        </a>
-      </p>
-      {!shop.isOpen && (
-        <p className="mt-4 text-small text-graphite">
-          {shop.nextOpening ? t.shop.opensAt(t.shop.when(shop.nextOpening, t.settings.hours.days[shop.nextOpening.day])) : t.shop.closedNote}
-        </p>
-      )}
-      {shop.isOpen && !shop.printerOnline && (
-        <p className="mt-4 flex items-start gap-2 text-small text-graphite">
-          <span aria-hidden className="mt-1.5 h-2 w-2 flex-none rounded-full bg-yellow-ink" />
-          {t.shop.printerOffline}
-        </p>
-      )}
-
-      <StartUpload slug={shop.slug} disabled={!shop.isOpen} />
-      <PolicyLinks />
+          <StartUpload slug={shop.slug} disabled={!shop.isOpen} />
+        </div>
+      </div>
     </main>
   );
 }

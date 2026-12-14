@@ -75,12 +75,17 @@ export function Segmented<T extends string>({
 }
 
 /** Fixed bottom bar: the live price beside the main action, within thumb reach. */
-export function BottomBar({ children }: { children: ReactNode }) {
+/** Fixed to the bottom of the phone screen. `inlineOnWide`: on a wide screen it sits in the page instead. */
+export function BottomBar({ children, inlineOnWide = false }: { children: ReactNode; inlineOnWide?: boolean }) {
   return (
     <>
-      <div aria-hidden className="h-4" />
-      <div className="fixed inset-x-0 bottom-0 z-10 border-t border-hairline bg-sheet pb-[env(safe-area-inset-bottom)]">
-        <div className="mx-auto flex max-w-xl items-center gap-4 px-4 py-3">{children}</div>
+      <div aria-hidden className={`h-4 ${inlineOnWide ? 'md:hidden' : ''}`} />
+      <div
+        className={`fixed inset-x-0 bottom-0 z-10 border-t border-hairline bg-sheet pb-[env(safe-area-inset-bottom)] ${
+          inlineOnWide ? 'md:static md:mt-6 md:border-0 md:bg-transparent md:pb-0' : ''
+        }`}
+      >
+        <div className={`mx-auto flex max-w-xl items-center gap-4 px-4 py-3 ${inlineOnWide ? 'md:mx-0 md:max-w-md md:p-0' : ''}`}>{children}</div>
       </div>
     </>
   );

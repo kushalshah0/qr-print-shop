@@ -24,10 +24,12 @@ export const en = {
     idCardPrices: 'ID card copy',
     idCardPerSheet: (parts: string) => `front and back on one page, ${parts}`,
     how: 'Upload PDFs or photos, pay, and collect at the counter with your pickup code.',
+    steps: ['Upload PDFs or photos from your phone', 'Pay the shop by QR or cash', 'Collect at the counter with your pickup code'],
     privacy: 'Files are deleted after printing, and always within 24 hours.',
     privacyLink: 'How we handle your files',
     upload: 'Upload files',
-    continueOrder: (code: string) => `Continue order ${code}`,
+    yourOrders: 'Your orders on this phone',
+    openOrder: 'See status',
     notFound: 'We could not find this shop. Scan the QR code at the counter again.',
   },
   files: {

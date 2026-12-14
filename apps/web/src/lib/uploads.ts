@@ -64,21 +64,28 @@ export async function uploadFile(orderId: string, file: File, onProgress: (pct: 
   return api<OrderView>(`/orders/${orderId}/files`, { method: 'POST', json: { fileId: slot.fileId } });
 }
 
-const lastOrderKey = (slug: string) => `qrprint:order:${slug}`;
-export function rememberOrder(slug: string, order: { id: string; pickupCode: string }): void {
+// This phone's recent orders at a shop, newest first, so the customer can find them again.
+type RecentOrder = { id: string; code: string; at: number };
+const ordersKey = (slug: string) => `qrprint:orders:${slug}`;
+const KEEP_MS = 3 * 24 * 60 * 60 * 1000;
+
+export function recentOrders(slug: string): RecentOrder[] {
   try {
-    localStorage.setItem(lastOrderKey(slug), JSON.stringify({ id: order.id, code: order.pickupCode }));
-  } catch {}
-}
-export function lastOrder(slug: string): { id: string; code: string } | null {
-  try {
-    return JSON.parse(localStorage.getItem(lastOrderKey(slug)) ?? 'null');
+    const list: RecentOrder[] = JSON.parse(localStorage.getItem(ordersKey(slug)) ?? '[]');
+    return list.filter((o) => Date.now() - o.at < KEEP_MS);
   } catch {
-    return null;
+    return [];
   }
 }
-export function forgetOrder(slug: string): void {
+function save(slug: string, list: RecentOrder[]): void {
   try {
-    localStorage.removeItem(lastOrderKey(slug));
+    localStorage.setItem(ordersKey(slug), JSON.stringify(list));
   } catch {}
+}
+export function rememberOrder(slug: string, order: { id: string; pickupCode: string }): void {
+  save(slug, [{ id: order.id, code: order.pickupCode, at: Date.now() }, ...recentOrders(slug).filter((o) => o.id !== order.id)].slice(0, 5));
+}
+/** Collected or expired orders drop off the list. */
+export function forgetOrder(slug: string, orderId: string): void {
+  save(slug, recentOrders(slug).filter((o) => o.id !== orderId));
 }
